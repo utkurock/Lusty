@@ -1,0 +1,9 @@
+# The toolchain the release wasm is built with. The wasm hash on chain is a
+# function of the source and of the compiler that built it, so a reviewer who
+# rebuilds the reviewed tag has to get the same compiler, not whatever stable
+# is that day. Changing this changes the hash: it is a release change, not a
+# routine bump.
+[toolchain]
+channel = "1.99.0"
+targets = ["wasm32v1-none"]
+profile = "minimal"

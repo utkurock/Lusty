@@ -1,0 +1,114 @@
+name: Release contract
+
+# The release wasm (M2-01). Built from a tag, never from a branch, by
+# stellar.expert's reusable workflow, which:
+#   • builds with `stellar contract build --optimize`, a pinned Stellar CLI and
+#     the toolchain in contracts/rust-toolchain.toml;
+#   • publishes the wasm as a GitHub release;
+#   • attests its build provenance (actions/attest-build-provenance), so the file
+#     can be traced to this repository, this tag and this run;
+#   • tells stellar.expert, so an instance running that hash shows as verified
+#     against this source.
+#
+# The hash this run prints is the hash that goes into release/<network>.json
+# and SECURITY-REVIEW.md §1. Deploy from the released file: a wasm built
+# anywhere else, even from the same commit, can differ, and the deploy guard
+# refuses a hash that is not the manifest's.
+#
+# The reusable workflow is pinned to a commit, not to a branch: it runs with
+# write access to releases and an OIDC token, and what builds the reviewed
+# artefact cannot be allowed to change under it.
+
+on:
+  push:
+    tags:
+      - 'rc*'
+      - 'v*'
+
+permissions:
+  id-token: write
+  contents: write
+  attestations: write
+
+jobs:
+  test:
+    name: Contract tests at the tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+      # rust-toolchain.toml selects the compiler; rustup installs it here.
+      - name: Run contract unit tests
+        run: cargo test --workspace --locked
+
+  release:
+    name: Build, release and attest the wasm
+    needs: test
+    uses: stellar-expert/soroban-build-workflow/.github/workflows/release.yml@6b16426dd3a61715ddddf83a2df322a6371fe071 # v28.1.0
+    with:
+      release_name: ${{ github.ref_name }}
+      release_description: 'Lusty options vault, built from ${{ github.ref_name }} (${{ github.sha }})'
+      relative_path: contracts
+      package: lusty-vault
+      home_domain: lusty.finance
+    secrets:
+      release_token: ${{ secrets.GITHUB_TOKEN }}
+
+  record:
+    name: Verify the attestation and record the hash
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      attestations: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the released wasm
+        run: |
+          # The reusable workflow names its release <tag>_contracts_lusty-vault_pkg<version>_cli<version>.
+          release=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName \
+            --jq "[.[] | select(.tagName | startswith(\"${TAG}_contracts_lusty-vault_\"))][0].tagName // empty")
+          if [ -z "$release" ]; then
+            echo "::error::no release was published for $TAG"
+            exit 1
+          fi
+          gh release download "$release" --repo "$GITHUB_REPOSITORY" --pattern '*.wasm' --dir out
+          echo "RELEASE=$release" >> "$GITHUB_ENV"
+          echo "WASM=$(ls out/*.wasm)" >> "$GITHUB_ENV"
+
+      - name: Verify the build provenance
+        run: gh attestation verify "$WASM" --repo "$GITHUB_REPOSITORY"
+
+      - name: Record the hash
+        run: |
+          hash=$(sha256sum "$WASM" | cut -d ' ' -f 1)
+          {
+            echo "## $TAG"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+            echo "| Release | \`$RELEASE\` |"
+            echo "| Wasm sha-256 | \`$hash\` |"
+            echo "| Provenance | verified (\`gh attestation verify\`) |"
+            echo
+            echo "Against the manifests at this tag:"
+            echo
+            for manifest in release/*.json; do
+              reviewed=$(jq -r '.wasmHash' "$manifest")
+              if [ "$reviewed" = "$hash" ]; then
+                echo "- \`$manifest\`: matches"
+              else
+                echo "- \`$manifest\`: differs (records \`$reviewed\`)"
+              fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "wasm sha-256: $hash"

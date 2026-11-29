@@ -20,7 +20,7 @@ hash it runs.
 | Commit | *(filled in at freeze)* |
 | Contract version | v6 |
 | Wasm hash (sha-256) | *(filled in at freeze, from the CI build; written to `release/public.json`)* |
-| Built by | `.github/workflows/release.yml` from the tag, with a provenance attestation |
+| Built by | `.github/workflows/release.yml` from the tag: stellar.expert's build workflow (pinned to a commit), Stellar CLI 28.1.0, the toolchain in `contracts/rust-toolchain.toml`, with a provenance attestation on the released file |
 | Manifest | [`release/public.json`](../release/public.json) — the reviewed hash, each book's config and limits, every role account's signers and thresholds |
 | Networks | Reviewed for the public network. The same code runs on testnet. |
 
@@ -141,17 +141,30 @@ git clone https://github.com/utkurock/Lusty && cd Lusty && git checkout rc1
 npm install
 ```
 
-**The contract.** Built in CI from the tag so the hash can be traced to the source; the same
-build locally:
+**The contract.** Built in CI from the tag (`.github/workflows/release.yml`), so the hash can
+be traced to the source. The released file carries a provenance attestation:
 
 ```sh
-cd contracts/vault
-cargo test                       # the contract's own suite
-stellar contract build
-sha256sum ../target/wasm32v1-none/release/lusty_vault.wasm
+gh release download <release> --repo utkurock/Lusty --pattern '*.wasm'
+gh attestation verify lusty-vault_v0.1.0.wasm --repo utkurock/Lusty
+sha256sum lusty-vault_v0.1.0.wasm
 ```
 
-That hash must equal the one in §1 and in `release/public.json`.
+The same build locally, with Stellar CLI 28.1.0 (the toolchain is picked up from
+`contracts/rust-toolchain.toml`). The two `--meta` entries are part of the wasm, so they are
+part of the hash:
+
+```sh
+cd contracts
+cargo test --workspace --locked  # the contract's own suite
+stellar contract build --optimize --package lusty-vault --out-dir out \
+  --meta source_repo=github:utkurock/Lusty --meta home_domain=lusty.finance
+sha256sum out/lusty_vault.wasm
+```
+
+That hash must equal the one in §1 and in `release/public.json`. Deploy the released file,
+not a local build: a different machine can produce a different wasm from the same commit, and
+the deploy guard refuses any hash the manifest does not record.
 
 **The application.**
 

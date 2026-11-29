@@ -257,6 +257,11 @@ cargo test                # 60 unit tests incl. a mock Reflector oracle
 stellar contract build    # target/wasm32v1-none/release/lusty_vault.wasm
 ```
 
+That build is for development. The wasm deployed to the public network is the
+one `.github/workflows/release.yml` builds from a tag and attests; how to
+rebuild it to the same hash is in
+[`SECURITY-REVIEW.md` §5](../docs/SECURITY-REVIEW.md#5-building-and-reproducing-the-reviewed-artefact).
+
 ## Deploying
 
 Every version so far has been a fresh instance, and has had to be: the contract
