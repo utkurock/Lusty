@@ -62,10 +62,10 @@ not have to guess where "signed-quote verification" lives.
 | Area | Where |
 | --- | --- |
 | Quote pricing and its inputs | `src/lib/pricing-server.ts`, `src/lib/pricing.ts`, `src/lib/vol.ts`, `src/lib/smile.ts`, `src/lib/forward.ts` |
-| Quote signing, reservations and replay | `src/lib/quoter.ts`, `src/lib/quote-policy.ts`, `src/lib/quote-client.ts`, `src/lib/idempotency.ts` |
+| Quote signing, reservations and replay | `src/lib/quoter.ts`, `src/lib/quote-policy.ts`, `src/lib/quote-client.ts`, `src/lib/idempotency.ts`, `src/app/api/vault/quote`, `src/app/api/vault/authorize` |
 | Limits reconciliation before anything is quoted | `src/lib/vault-limits.ts` (declared ↔ instance, fail-closed after a one-hour grace) |
 | Pause read | `src/lib/vault-contract.ts` (`getVaultPaused`), refused at quote and authorize |
-| Deposit indexing and position proof | `src/lib/deposit-client.ts`, `src/lib/open-proof.ts`, `src/lib/positions.ts` |
+| Deposit indexing and position proof | `src/lib/deposit-client.ts`, `src/lib/open-proof.ts`, `src/lib/positions.ts`, `src/app/api/vault/deposit` |
 | Settlement runner | `src/lib/settlement.ts`, `src/lib/settlement-sweep.ts`, `src/lib/settlement-scheduler.ts`, `src/app/api/cron/settle` |
 | Payouts | `src/lib/payout-submit.ts` |
 | Liquidity-routing boundaries | `src/lib/routing/*`, [`LIQUIDITY-ROUTING.md`](./LIQUIDITY-ROUTING.md) |
@@ -221,7 +221,13 @@ fixes it, the test that would catch it again, and the retest.
 
 Any change to the contract or the money path after the reviewed tag goes here, with why it was
 made and whether it was re-reviewed. CI fails when a commit touches a scope path above and is
-not recorded here.
+not recorded here (`scripts/review-diff.mjs`, in `ci.yml`).
+
+The scope paths, the reviewed tag (`rc-final`) and the exclusions (the contract's own tests)
+are in [`release/review-scope.json`](../release/review-scope.json), which mirrors §2. A commit is
+recorded when the first cell of a row names it by a hash prefix of at least seven characters, or
+when the commit adds its own row here, since a commit cannot name its own hash. Until the tag
+exists the check passes and says it has nothing to compare against.
 
 | Commit | What changed | Why | Re-reviewed |
 | --- | --- | --- | --- |

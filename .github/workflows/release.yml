@@ -103,7 +103,9 @@ jobs:
             echo "Against the manifests at this tag:"
             echo
             for manifest in release/*.json; do
-              reviewed=$(jq -r '.wasmHash' "$manifest")
+              # Network manifests only; review-scope.json lives here too.
+              reviewed=$(jq -r '.wasmHash // empty' "$manifest")
+              [ -n "$reviewed" ] || continue
               if [ "$reviewed" = "$hash" ]; then
                 echo "- \`$manifest\`: matches"
               else

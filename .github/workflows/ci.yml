@@ -3,7 +3,9 @@ name: CI
 # Runs the full quality gate on every push and PR to main:
 #   1. Soroban contract: unit tests + a real wasm build (stellar contract build)
 #   2. Next.js app: vitest suite + production build
-# Both jobs run in parallel and must pass before a change is considered green.
+#   3. Review diff: after the reviewed tag, every change to the contract or the
+#      money path has a row in SECURITY-REVIEW.md §8 (scripts/review-diff.mjs)
+# The jobs run in parallel and must all pass before a change is considered green.
 
 on:
   push:
@@ -66,3 +68,21 @@ jobs:
 
       - name: Production build
         run: npm run build
+
+  review-diff:
+    name: Changes since the security review are recorded
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The reviewed tag and every commit after it.
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check the change log against the review's scope
+        run: node scripts/review-diff.mjs
