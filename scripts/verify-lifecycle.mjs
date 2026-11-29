@@ -1,4 +1,5 @@
-// End-to-end testnet verification for one book.
+// End-to-end verification for one book, on testnet or — under a ceiling and a
+// confirmation — on the public network.
 //
 // Takes the underlying as its first argument, because there is an instance per
 // underlying and nothing about a lifecycle is shared between two of them: a
@@ -24,6 +25,15 @@
 //   node scripts/verify-lifecycle.mjs BTC stats
 //   node scripts/verify-lifecycle.mjs XLM put <cash>   # one put, sized to routed cash
 //
+// On the public network (M2-07) every command that signs takes `--max-usd <n>`,
+// the most the run may commit, and asks the operator to type the network's name
+// before it submits anything (scripts/lib/lifecycle-guard.mjs). Its keys are the
+// `-public` CLI identities — `lusty-writer-public`, `lusty-quoter-public`,
+// `lusty-funder-public` — so a testnet key is never used there. Sizes can be set
+// with `--call <underlying>` and `--put <cash>`; premiums scale with them.
+//
+//   node scripts/verify-lifecycle.mjs XLM open --max-usd 50 --call 40 --put 10
+//
 // `fund` exists because a freshly deployed book has two empty pools and the
 // contract refuses to write against them — correctly, since a premium it cannot
 // pay and an assignment it cannot deliver are the two promises a vault must
@@ -43,7 +53,15 @@ import {
   xdr,
 } from '@stellar/stellar-sdk'
 import { execFileSync } from 'node:child_process'
-import { PASSPHRASE, RPC_URL } from './lib/network.mjs'
+import { createInterface } from 'node:readline/promises'
+import { IS_TESTNET, NETWORK, PASSPHRASE, RPC_URL } from './lib/network.mjs'
+import {
+  ceilingError,
+  confirmRun,
+  numberFlag,
+  parseArgs,
+  runCostUsd,
+} from './lib/lifecycle-guard.mjs'
 
 try {
   process.loadEnvFile('.env.local')
@@ -53,8 +71,13 @@ try {
 
 const server = new rpc.Server(RPC_URL)
 
-const [, , symbolArg, cmd, ...rest] = process.argv
+const { positional, flags } = parseArgs(process.argv.slice(2))
+const [symbolArg, cmd, ...rest] = positional
 const SYMBOL = (symbolArg ?? '').toUpperCase()
+
+/** The CLI identity for a role on this network: never a testnet key elsewhere. */
+const alias = (name) => (IS_TESTNET ? name : `${name}-public`)
+const CASH = IS_TESTNET ? 'LUSD' : 'USDC'
 
 // The book under test. Read from the same environment the app reads, so this
 // verifies the instance the app would actually write to rather than one named
@@ -64,13 +87,17 @@ const BOOKS = {
     vault: process.env.VAULT_CONTRACT ?? process.env.NEXT_PUBLIC_VAULT_CONTRACT,
     // Sizes that straddle a sub-dollar spot.
     size: { call: 100, put: 20, callPremium: 1, putPremium: 0.8 },
-    funder: { cash: 'lusty-distributor', underlying: null },
+    funder: IS_TESTNET
+      ? { cash: 'lusty-distributor', underlying: null }
+      : { cash: alias('lusty-funder'), underlying: alias('lusty-funder') },
   },
   BTC: {
     vault: process.env.NEXT_PUBLIC_VAULT_CONTRACT_BTC,
     // Sizes that fit a 0.05 BTC position cap and a $1,500 put cap.
     size: { call: 0.01, put: 500, callPremium: 8, putPremium: 5 },
-    funder: { cash: 'lusty-distributor', underlying: 'env:LBTC_DISTRIBUTOR_SECRET' },
+    funder: IS_TESTNET
+      ? { cash: 'lusty-distributor', underlying: 'env:LBTC_DISTRIBUTOR_SECRET' }
+      : { cash: alias('lusty-funder'), underlying: alias('lusty-funder') },
   },
 }
 
@@ -92,8 +119,37 @@ const keyOf = (name) =>
     name.startsWith('env:') ? process.env[name.slice(4)] : secretOf(name),
   )
 
-const writer = Keypair.fromSecret(secretOf('lusty-writer'))
-const quoter = Keypair.fromSecret(secretOf('lusty-quoter'))
+const writer = Keypair.fromSecret(secretOf(alias('lusty-writer')))
+const quoter = Keypair.fromSecret(secretOf(alias('lusty-quoter')))
+
+/**
+ * Prices a run's writes, refuses it over the ceiling and, on the public
+ * network, has the operator confirm it. Called before anything is signed.
+ */
+async function guard(plan, writes, spot, signer = writer.publicKey()) {
+  const maxUsd = numberFlag(flags, 'max-usd')
+  const costUsd = writes.length > 0 ? runCostUsd(writes, spot) : 0
+  const refused = ceilingError({ network: NETWORK.name, maxUsd, costUsd })
+  if (refused) {
+    console.error(`refused: ${refused}`)
+    process.exit(1)
+  }
+  let rl
+  const ok = await confirmRun({
+    network: NETWORK.name,
+    lines: [
+      `\n  network  ${NETWORK.name}`,
+      `  vault    ${VAULT} (${SYMBOL})`,
+      `  signer   ${signer}`,
+      ...plan.map((l) => `  ${l}`),
+      `  commits  $${costUsd.toFixed(2)} of a $${maxUsd ?? '—'} ceiling`,
+    ],
+    isTTY: Boolean(process.stdin.isTTY),
+    ask: (q) => (rl ??= createInterface({ input: process.stdin, output: process.stdout })).question(q),
+  })
+  rl?.close()
+  if (!ok) process.exit(1)
+}
 
 const TOKEN = 10n ** 7n // 7-decimal token units
 const ORACLE = 10n ** 14n // Reflector price scale
@@ -216,10 +272,10 @@ async function settle(id) {
 async function printStats() {
   const s = await read('stats')
   console.log('\n  vault state')
-  console.log(`    cash pool        ${fromToken(s.cash_balance).toFixed(4)} LUSD`)
+  console.log(`    cash pool        ${fromToken(s.cash_balance).toFixed(4)} ${CASH}`)
   console.log(`    underlying pool  ${fromToken(s.underlying_balance).toFixed(6)} ${SYMBOL}`)
-  console.log(`    escrowed         call ${fromToken(s.escrowed_call).toFixed(6)} ${SYMBOL} · put ${fromToken(s.escrowed_put).toFixed(4)} LUSD`)
-  console.log(`    owed if assigned call ${fromToken(s.owed_call).toFixed(4)} LUSD · put ${fromToken(s.owed_put).toFixed(6)} ${SYMBOL}`)
+  console.log(`    escrowed         call ${fromToken(s.escrowed_call).toFixed(6)} ${SYMBOL} · put ${fromToken(s.escrowed_put).toFixed(4)} ${CASH}`)
+  console.log(`    owed if assigned call ${fromToken(s.owed_call).toFixed(4)} ${CASH} · put ${fromToken(s.owed_put).toFixed(6)} ${SYMBOL}`)
   console.log(`    positions issued ${s.next_id}`)
   // The solvency invariant the contract enforces, restated from outside.
   const freeCash = BigInt(s.cash_balance) - BigInt(s.escrowed_put)
@@ -278,14 +334,25 @@ async function oracleSpot() {
 
 if (cmd === 'fund') {
   const [cashArg, underArg] = rest
+  if (underArg && !BOOK.funder.underlying) {
+    throw new Error(`${SYMBOL}'s underlying pool has no configured funder`)
+  }
+  await guard(
+    [
+      ...(cashArg ? [`fund      ${cashArg} ${CASH} from ${BOOK.funder.cash}`] : []),
+      ...(underArg ? [`fund      ${underArg} ${SYMBOL} from ${BOOK.funder.underlying}`] : []),
+      'one-way: a pool top-up is never paid back',
+    ],
+    [
+      ...(cashArg ? [{ leg: 'cash', amount: Number(cashArg) }] : []),
+      ...(underArg ? [{ leg: 'underlying', amount: Number(underArg) }] : []),
+    ],
+    underArg ? await oracleSpot() : null,
+    'the funder',
+  )
   console.log(`vault ${VAULT} (${SYMBOL})`)
   if (cashArg) await fund('fund', BOOK.funder.cash, units(Number(cashArg)))
-  if (underArg) {
-    if (!BOOK.funder.underlying) {
-      throw new Error(`${SYMBOL}'s underlying pool has no configured funder`)
-    }
-    await fund('fund_underlying', BOOK.funder.underlying, units(Number(underArg)))
-  }
+  if (underArg) await fund('fund_underlying', BOOK.funder.underlying, units(Number(underArg)))
   await printStats()
 } else if (cmd === 'open') {
   const spot = await oracleSpot()
@@ -301,10 +368,30 @@ if (cmd === 'fund') {
   // other kept — both settlement branches exercised in one run, at whatever
   // the asset happens to be worth rather than at a number written here.
   if (!spot) throw new Error('no oracle price: cannot place strikes around spot')
-  const { call, put, callPremium, putPremium } = BOOK.size
+  // A size given on the command line scales its premium with it, so the
+  // premium stays the same fraction of the notional and inside max_premium_bps.
+  const call = numberFlag(flags, 'call') ?? BOOK.size.call
+  const put = numberFlag(flags, 'put') ?? BOOK.size.put
+  const callPremium = (BOOK.size.callPremium * call) / BOOK.size.call
+  const putPremium = (BOOK.size.putPremium * put) / BOOK.size.put
   const above = usd(spot * 1.02)
   const below = usd(spot * 0.98)
   const fmt = (n) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+
+  await guard(
+    [
+      `open      2 covered calls of ${call} ${SYMBOL}, at ${fmt(spot * 1.02)} and ${fmt(spot * 0.98)}`,
+      `open      2 cash-secured puts of ${put} ${CASH}, at ${fmt(spot * 0.98)} and ${fmt(spot * 1.02)}`,
+      `expiry    ${new Date(expiry * 1000).toISOString()}`,
+    ],
+    [
+      { leg: 'call', amount: call },
+      { leg: 'call', amount: call },
+      { leg: 'put', amount: put },
+      { leg: 'put', amount: put },
+    ],
+    spot,
+  )
 
   const ids = []
   ids.push(await open({ kind: 0, amount: units(call), strike: above, expiry, premium: units(callPremium), label: `call OTM ${fmt(spot * 1.02)}` }))
@@ -328,6 +415,11 @@ if (cmd === 'fund') {
   console.log(`vault ${VAULT} (${SYMBOL}) · writer ${writer.publicKey()}`)
   console.log(`spot ${spot} · expiry ${expiry} (in ${expiry - now}s)\n`)
   const premium = Math.max(0.01, Math.round(cash * 0.004 * 100) / 100)
+  await guard(
+    [`open      1 cash-secured put of ${cash} ${CASH} at $${(spot * 0.98).toFixed(4)}`],
+    [{ leg: 'put', amount: cash }],
+    spot,
+  )
   const id = await open({
     kind: 1,
     amount: units(cash),
@@ -340,6 +432,9 @@ if (cmd === 'fund') {
   console.log(`\n  settle after ${expiry}:`)
   console.log(`    node scripts/verify-lifecycle.mjs ${SYMBOL} settle ${id}`)
 } else if (cmd === 'settle') {
+  // Settlement commits nothing — it pays the owner — but it is still a signed
+  // transaction on the network, so a public run is confirmed like any other.
+  await guard([`settle    ${rest.map((id) => `#${id}`).join(' ')}`], [], null)
   for (const id of rest) {
     const p = await read('position', [nativeToScVal(BigInt(id), { type: 'u64' })])
     const side = Number(p.kind) === 0 ? 'call' : 'put'
