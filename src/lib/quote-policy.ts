@@ -61,6 +61,12 @@ export interface PolicyInput {
   expiryIso: string
   /** Caps, passed in so the route's env-derived values stay authoritative. */
   maxUserNotionalUsd: number
+  /**
+   * The controlled launch's per-wallet ceiling for this book (lib/launch-gate),
+   * counted in the same measure as `maxUserNotionalUsd`. Absent once the book
+   * is out of its launch.
+   */
+  launchWalletCapUsd?: number
   strikeInventoryLimitUsd: number
   /** Per-wallet allowance PER EXPIRY, in collateral units. */
   maxUserEpochCallXlm: number
@@ -419,6 +425,15 @@ export async function assertQuoteAllowed(input: PolicyInput): Promise<void> {
   )
   const userNotional =
     parseFloat(userRes.rows[0]?.sum ?? '0') + Number(reserved.user_notional ?? 0)
+  if (
+    input.launchWalletCapUsd !== undefined &&
+    userNotional + input.notionalUsd > input.launchWalletCapUsd
+  ) {
+    throw new PolicyRejection(
+      `controlled launch — each wallet may hold up to $${input.launchWalletCapUsd} in the ${input.underlying} book until its first settlement cycles have closed, and you have $${userNotional.toFixed(0)}.`,
+      'launch_wallet_cap'
+    )
+  }
   if (userNotional + input.notionalUsd > input.maxUserNotionalUsd) {
     throw new PolicyRejection(
       `per-wallet 30d limit exceeded — you have $${userNotional.toFixed(0)} of $${input.maxUserNotionalUsd} already deposited. Wait for some positions to expire.`,

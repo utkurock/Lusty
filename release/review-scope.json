@@ -15,6 +15,7 @@
     "src/lib/forward.ts",
     "src/lib/quoter.ts",
     "src/lib/quote-policy.ts",
+    "src/lib/launch-gate.ts",
     "src/lib/quote-client.ts",
     "src/lib/idempotency.ts",
     "src/lib/vault-limits.ts",

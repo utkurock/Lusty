@@ -11,6 +11,7 @@ import { getSpot } from '@/lib/spot'
 import { pricingInputsFor } from '@/lib/quote-inputs'
 import { isScheduledExpiry, minDaysToExpiry } from '@/lib/expiries'
 import { assertQuoteAllowed, PolicyRejection, reserveQuote } from '@/lib/quote-policy'
+import { launchPolicy } from '@/lib/launch-gate'
 import { getBreakerState } from '@/lib/circuit-breaker'
 import { requestedUnderlying } from '@/lib/assets'
 import { limitsRefusal, pauseRefusal } from '@/lib/vault-limits'
@@ -324,6 +325,9 @@ export async function POST(req: Request) {
     const notionalUsd =
       body.side === 'call' ? body.collateralAmount * spot : body.collateralAmount
     try {
+      // Inside the try: a launch ceiling that cannot be read is an allowance
+      // that cannot be checked, and refuses like one.
+      const launch = launchPolicy(asset.symbol)
       await assertQuoteAllowed({
         address: body.address,
         underlying: asset.symbol,
@@ -334,6 +338,7 @@ export async function POST(req: Request) {
         strikeBucketPct: STRIKE_BUCKET_PCT,
         expiryIso,
         maxUserNotionalUsd: MAX_USER_NOTIONAL_USD,
+        launchWalletCapUsd: launch.walletCapUsd,
         strikeInventoryLimitUsd: STRIKE_INVENTORY_LIMIT_USD,
         maxUserEpochCallXlm: asset.userEpochCall,
         maxUserEpochPutUsd: asset.userEpochPutUsd,
