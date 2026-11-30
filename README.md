@@ -165,6 +165,7 @@ docs/
   ARCHITECTURE.md      Components, responsibilities and security boundaries
   SECURITY.md          Key custody, multisig policy, what breaks if a key is lost
   INCIDENT-RESPONSE.md Severities, who is reached, and the steps for each incident
+  LAUNCH-CHECKLIST.md  What must be true before the public network opens, with its evidence
 contracts/
   vault/               Soroban options vault — covered calls and cash-secured
                        puts (escrow + premium + settlement)
