@@ -23,6 +23,7 @@ import { checkUnconfirmedActions } from './unconfirmed-actions'
 import { checkLapsedReservations } from './lapsed-reservations'
 import { checkRoleAccounts } from './role-accounts'
 import { checkFeeAccounts } from './fee-accounts'
+import { checkStorageTtl } from './storage-ttl'
 import { fetchCloses } from './klines'
 import { HORIZON_URL } from '@/lib/stellar'
 
@@ -380,6 +381,8 @@ export async function runMonitorChecks(): Promise<Alert[]> {
     ...held.map((a) => checkOracleHealth(a)),
     // Retired instances too: their open positions still settle there.
     ...settlementBooks().map((a) => checkSettlementBacklog(a)),
+    // And stay live to be settled on: an idle instance's storage ages out.
+    ...settlementBooks().map((a) => checkStorageTtl(a)),
     checkLimitsEvents(),
     checkWithdrawalEvents(),
     // Who may co-sign premiums, whether a book is paused, and who signs for
