@@ -68,6 +68,9 @@ vi.mock('@/lib/monitor/unconfirmed-actions', () => ({
 vi.mock('@/lib/monitor/lapsed-reservations', () => ({
   checkLapsedReservations: async () => null,
 }))
+vi.mock('@/lib/monitor/fee-accounts', () => ({
+  checkFeeAccounts: async () => null,
+}))
 
 let checks: typeof import('../monitor/checks')
 let assets: typeof import('../assets')

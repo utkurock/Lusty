@@ -22,6 +22,7 @@ import { checkReleaseDrift } from './release-drift'
 import { checkUnconfirmedActions } from './unconfirmed-actions'
 import { checkLapsedReservations } from './lapsed-reservations'
 import { checkRoleAccounts } from './role-accounts'
+import { checkFeeAccounts } from './fee-accounts'
 import { fetchCloses } from './klines'
 import { HORIZON_URL } from '@/lib/stellar'
 
@@ -388,6 +389,8 @@ export async function runMonitorChecks(): Promise<Alert[]> {
     // Not per book: one runner sweeps every instance, and a runner that has
     // stopped has stopped for all of them.
     checkRunnerHealth(),
+    // And whether the runners can still pay for what they send.
+    checkFeeAccounts(),
     // What the last run refused, named, rather than the count the backlog
     // check reads off the chain.
     checkSettleFailures(),

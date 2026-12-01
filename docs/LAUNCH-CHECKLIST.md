@@ -101,7 +101,8 @@ while an item above it is open, except where an item says otherwise.
 - [ ] Every person named in the runbook's roles has read it, holds the key it says they hold, and
   is on the on-call list.
 - [ ] The fee accounts (primary runner, backup runner) hold enough XLM for a month of settlement
-  and storage-rent fees.
+  and storage-rent fees, and the monitor watches both
+  ([`fee-accounts.ts`](../src/lib/monitor/fee-accounts.ts); `BACKUP_SETTLE_ACCOUNT` set).
 
 ## 5. Launch
 
