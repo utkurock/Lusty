@@ -197,7 +197,9 @@ Stated here rather than discovered: these are known, deliberate, and visible to 
   anchor can freeze, and depending on the asset's flags claw back. If the vault's trustline is
   frozen, settlement stops for that leg. The protocol has no defence beyond the choice of
   asset, which is why the anchor's `auth_revocable` and `clawback_enabled` flags are part of
-  the deployment record.
+  the deployment record. The monitor asks each token's contract whether the vault's and the
+  treasury's balances are still authorized and pages when one is not
+  (`src/lib/monitor/issuer-auth.ts`).
 - **Oracle availability.** A feed that stops publishing stops settlement at the expiry's price.
   Positions past the oracle window are released after thirty days rather than locked, which
   bounds the loss to the price difference, not the collateral.

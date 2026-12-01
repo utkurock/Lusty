@@ -74,6 +74,9 @@ vi.mock('@/lib/monitor/fee-accounts', () => ({
 vi.mock('@/lib/monitor/storage-ttl', () => ({
   checkStorageTtl: async () => null,
 }))
+vi.mock('@/lib/monitor/issuer-auth', () => ({
+  checkIssuerAuth: async () => null,
+}))
 
 let checks: typeof import('../monitor/checks')
 let assets: typeof import('../assets')

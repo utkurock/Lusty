@@ -24,6 +24,7 @@ import { checkLapsedReservations } from './lapsed-reservations'
 import { checkRoleAccounts } from './role-accounts'
 import { checkFeeAccounts } from './fee-accounts'
 import { checkStorageTtl } from './storage-ttl'
+import { checkIssuerAuth } from './issuer-auth'
 import { fetchCloses } from './klines'
 import { HORIZON_URL } from '@/lib/stellar'
 
@@ -383,6 +384,8 @@ export async function runMonitorChecks(): Promise<Alert[]> {
     ...settlementBooks().map((a) => checkSettlementBacklog(a)),
     // And stay live to be settled on: an idle instance's storage ages out.
     ...settlementBooks().map((a) => checkStorageTtl(a)),
+    // And can still pay out: an issuer may deauthorize the balance it pays from.
+    ...settlementBooks().map((a) => checkIssuerAuth(a)),
     checkLimitsEvents(),
     checkWithdrawalEvents(),
     // Who may co-sign premiums, whether a book is paused, and who signs for
