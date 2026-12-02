@@ -76,7 +76,8 @@ while an item above it is open, except where an item says otherwise.
   deposit and premium through expiry, oracle settlement and distribution, and at least one was
   settled by an account outside the runner. Evidence: `docs/MAINNET-EVIDENCE.md` (M2-08).
 - [ ] The guardian has paused each instance and the admin has unpaused it, with settlement
-  working throughout. Evidence: `docs/MAINNET-EVIDENCE.md` §Pause drill (M2-09).
+  working throughout. Evidence: `docs/MAINNET-EVIDENCE.md` §Pause drill (M2-09). Before it,
+  [`scripts/pause-drill.mjs`](../scripts/pause-drill.mjs) passes against the public manifest.
 
 ## 4. Monitoring and operations
 

@@ -191,8 +191,14 @@ returns `true`, the monitor posts the pause event, and the application shows the
 **Unpause: two admin signers**, once the cause is fixed and the incident lead agrees. Same
 steps with `unpause` and the admin account as the source, signed by two admin signers in turn.
 
-These commands are rehearsed at the first pause drill on each public instance and recorded in
-`docs/MAINNET-EVIDENCE.md` (M2-09); until that drill they have been exercised on testnet only.
+`node scripts/pause-drill.mjs` prints these commands for every book with the instance, the
+guardian and the admin read off the chain, after simulating `pause` as the guardian and
+`unpause` as the admin and checking that each asks for that account and no other. It signs
+nothing. Run it before a drill and at the start of a real pause.
+
+Pause exists only from v6, which is not deployed yet: the testnet instances run v5 and have no
+pause, and the drill script says so. The commands are first run for real at the pause drill on
+each public instance, recorded in `docs/MAINNET-EVIDENCE.md` (M2-09).
 
 ---
 
