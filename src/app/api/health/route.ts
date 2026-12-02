@@ -9,6 +9,7 @@ import { isAdminRequest } from '@/lib/admin-auth'
 import { HORIZON_URL, NETWORK } from '@/lib/stellar'
 import { readReleaseState } from '@/lib/monitor/release-drift'
 import { describeDrift } from '@/lib/drift.mjs'
+import { launchPolicy } from '@/lib/launch-gate'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -165,6 +166,32 @@ function checkAssets(): AssetStatus[] {
   }))
 }
 
+// Where each servable book stands in the controlled launch: still gated, with
+// the per-wallet ceiling the quoter enforces, or cleared. The launch checklist
+// asks that every book be gated on launch day, and this is where that is read
+// from the deployment itself rather than from its env file.
+//
+// A gated book is a decision, not a fault, and is not scored. A ceiling that
+// cannot be read is scored: the quoter refuses every quote on that book until
+// it is fixed, which makes the book as unwritable as a dead feed would.
+interface LaunchStatus {
+  underlying: string
+  ok: boolean
+  gated?: boolean
+  walletCapUsd?: number
+  error?: string
+}
+
+function checkLaunch(): LaunchStatus[] {
+  return enabledUnderlyings().map((a) => {
+    try {
+      return { underlying: a.symbol, ok: true, ...launchPolicy(a.symbol) }
+    } catch (e: any) {
+      return { underlying: a.symbol, ok: false, error: e?.message ?? 'unknown' }
+    }
+  })
+}
+
 // Routing exposure per book: what is committed against the bound right now.
 //
 // Reported rather than scored. In-flight capacity is a state, not a fault — a
@@ -305,6 +332,7 @@ async function probe() {
     checkRelease(),
   ])
   const assets = checkAssets()
+  const launch = checkLaunch()
 
   const tradeable = priceFeeds.filter((f) => f.enabled)
   const enabled = new Set<string>(
@@ -319,6 +347,7 @@ async function probe() {
     misconfigured.length === 0 &&
     tradeable.every((f) => f.ok) &&
     limits.every((l) => l.ok || !enabled.has(l.underlying)) &&
+    launch.every((l) => l.ok) &&
     release.ok
 
   return {
@@ -333,6 +362,7 @@ async function probe() {
       priceFeeds,
       limits,
       routing: checkRouting(),
+      launch,
       // The XLM feed under its old name, so an existing status check keeps
       // reading the field it has always read.
       priceFeed: priceFeeds.find((f) => f.underlying === 'XLM'),

@@ -110,7 +110,8 @@ while an item above it is open, except where an item says otherwise.
   [`src/lib/launch-gate.ts`](../src/lib/launch-gate.ts),
   [`launch-gate.test.ts`](../src/lib/__tests__/launch-gate.test.ts)
 - [ ] At launch, `LAUNCH_CLEARED_BOOKS` is empty and the instances' own limits are the
-  conservative starting limits in the manifest.
+  conservative starting limits in the manifest. Read it from the deployment: `/api/health`
+  lists every book under `components.launch` with `gated: true` and its wallet ceiling.
 - [ ] User and acceptance testing is done: who tested, what was covered, what was found and how
   each finding was closed. Evidence: `docs/UAT.md` (M3-13).
 - [ ] The pools are seeded and the amounts are in the manifest. Evidence:
