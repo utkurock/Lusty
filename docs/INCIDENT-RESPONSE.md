@@ -1,7 +1,7 @@
 # Incident response
 
 What to do when something goes wrong with a live book: how bad it is, who is reached and how,
-and the steps for the five incidents the protocol was built to survive. It is written for the
+and the steps for each incident the protocol was built to survive. It is written for the
 person holding the pager at 3 a.m., so every section says what to do first.
 
 Two facts shape every step below.
@@ -199,6 +199,63 @@ nothing. Run it before a drill and at the start of a real pause.
 Pause exists only from v6, which is not deployed yet: the testnet instances run v5 and have no
 pause, and the drill script says so. The commands are first run for real at the pause drill on
 each public instance, recorded in `docs/MAINNET-EVIDENCE.md` (M2-09).
+
+### 4.6 Fee account running low
+
+*Seen as:* "Settlement fee account running low", "nearly empty" or "not watched"
+([`fee-accounts.ts`](../src/lib/monitor/fee-accounts.ts)).
+
+1. "Not watched" means the deployment does not name a runner's account: set
+   `SETTLE_RUNNER_SECRET` or `BACKUP_SETTLE_ACCOUNT` (the backup's public key, never its secret)
+   and redeploy. Nothing is failing yet; nothing is being checked either.
+2. Otherwise send XLM to the account the alert names from the operations wallet. A month of
+   settling should leave it above the warning floor (`MONITOR_FEE_WARN_XLM`, default 50).
+3. If it reached zero, settles may already have failed for want of a fee. Look at the settle
+   failure alerts and the backlog, and settle anything near the end of its oracle window by hand
+   as in §4.3.
+
+### 4.7 Instance nearing archival
+
+*Seen as:* "vault instance nearing archival" (S2, under 30 days) or "about to be archived" (S1,
+under 7 days) ([`storage-ttl.ts`](../src/lib/monitor/storage-ttl.ts)).
+
+A book in use extends itself on every call. One that is quiet, or retired and waiting out its
+last positions, does not, and once its instance or code is archived it answers nothing,
+settlement included, until someone pays to restore it. Extending is permissionless and costs only
+the fee, so do it from the operations wallet:
+
+```sh
+# The instance (no key means the instance itself)
+stellar contract extend --network public --id <vault> --ledgers-to-extend 518400 \
+  --source-account <funded key>
+# The code it runs; the wasm hash is in /api/health under components.release.books
+stellar contract extend --network public --wasm-hash <wasm hash> --ledgers-to-extend 518400 \
+  --source-account <funded key>
+```
+
+518,400 ledgers is thirty days at five seconds a ledger. The alert names which entry is nearer
+(storage or code); extend both. The next monitor run should be quiet. If the entry is already
+archived, restore it (`stellar contract restore`) before anything else, then extend.
+
+### 4.8 Issuer deauthorized a settlement balance
+
+*Seen as:* "issuer deauthorized a settlement balance" (S1) or "settlement balance authorization
+unknown" (S2) ([`issuer-auth.ts`](../src/lib/monitor/issuer-auth.ts)).
+
+The issuer of USDC or of the bitcoin has frozen the vault's or the treasury's balance. A frozen
+balance can neither pay nor be paid, so every position settling on that leg fails until it is
+authorized again. The protocol has no lever over an issuer; this is an accepted risk
+([`SECURITY-REVIEW.md` §6](./SECURITY-REVIEW.md)).
+
+1. Pause the book (§4.5). Settlement keeps being attempted; it is the new positions that must
+   stop.
+2. Confirm it on chain: the asset's contract answers `authorized(<holder>)` with `false`
+   (the alert links the contract).
+3. The incident lead contacts the issuer through its published support channel, with the vault
+   and treasury addresses, and communications posts that positions on the affected leg are
+   delayed, not lost: the collateral stays escrowed in the vault.
+4. "Unknown" is usually a treasury with no trustline to the token. Add the trustline from the
+   treasury account; an assignment paying it would otherwise fail the same way.
 
 ---
 
