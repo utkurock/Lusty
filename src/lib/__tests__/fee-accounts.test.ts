@@ -1,6 +1,6 @@
 import { Keypair } from '@stellar/stellar-sdk'
 import { describe, expect, it } from 'vitest'
-import { feeAccounts, feeBalanceAlert, spendableXlm, type FeeBalance } from '../monitor/fee-accounts'
+import { feeAccounts, feeBalanceAlert, spendableXlm, unnamedRunners, type FeeBalance } from '../monitor/fee-accounts'
 
 const RUNNER = Keypair.random()
 const BACKUP = Keypair.random().publicKey()
@@ -59,5 +59,19 @@ describe('feeBalanceAlert', () => {
     const missing = feeBalanceAlert([bal(null, 'backup settlement runner')], floors)
     expect(missing?.severity).toBe('critical')
     expect(missing?.message).toContain('does not exist')
+  })
+
+  it('warns about a runner whose account is not named, alongside any low balance', () => {
+    const unnamed = unnamedRunners({ SETTLE_RUNNER_SECRET: RUNNER.secret(), BACKUP_SETTLE_ACCOUNT: '  ' })
+    expect(unnamed).toEqual([{ label: 'backup settlement runner', key: 'BACKUP_SETTLE_ACCOUNT' }])
+
+    const alone = feeBalanceAlert([bal(500)], floors, unnamed)
+    expect(alone?.severity).toBe('warning')
+    expect(alone?.title).toBe('Settlement fee account not watched')
+    expect(alone?.message).toContain('BACKUP_SETTLE_ACCOUNT')
+
+    const withLow = feeBalanceAlert([bal(5)], floors, unnamed)
+    expect(withLow?.severity).toBe('critical')
+    expect(withLow?.fields?.map((f) => f.value)).toEqual(['5.00 XLM', 'not named (BACKUP_SETTLE_ACCOUNT)'])
   })
 })

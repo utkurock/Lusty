@@ -1,5 +1,5 @@
 import { Horizon, Keypair, StrKey } from '@stellar/stellar-sdk'
-import { HORIZON_URL, explorerAccountUrl } from '@/lib/stellar'
+import { HORIZON_URL, IS_TESTNET, explorerAccountUrl } from '@/lib/stellar'
 import type { Alert } from './notify'
 
 /**
@@ -19,6 +19,11 @@ import type { Alert } from './notify'
  * the backup's own host and never in this application). What counts is what
  * the account can spend: its native balance less the base reserve its
  * entries lock and less what open offers have committed.
+ *
+ * On the public network both runners must be named. A runner left out of the
+ * environment is not watched, and nothing else would say so: the backup's
+ * account in particular lives on another host, and a deployment that forgot
+ * it would report every balance it knows as healthy.
  */
 
 const WARN_XLM = Number(process.env.MONITOR_FEE_WARN_XLM ?? 50)
@@ -58,6 +63,16 @@ export function feeAccounts(env: Record<string, string | undefined>): FeeAccount
   return out
 }
 
+const RUNNERS = [
+  { label: 'settlement runner', key: 'SETTLE_RUNNER_SECRET' },
+  { label: 'backup settlement runner', key: 'BACKUP_SETTLE_ACCOUNT' },
+] as const
+
+/** The runners whose fee account this deployment does not name, with the key that would. */
+export function unnamedRunners(env: Record<string, string | undefined>): { label: string; key: string }[] {
+  return RUNNERS.filter((r) => !env[r.key]?.trim())
+}
+
 interface HorizonAccount {
   balances: { asset_type: string; balance: string; selling_liabilities?: string }[]
   subentry_count: number
@@ -73,36 +88,60 @@ export function spendableXlm(a: HorizonAccount): number {
   return Number(native.balance) - entries * BASE_RESERVE_XLM - Number(native.selling_liabilities ?? 0)
 }
 
-/** One alert for every fee account below its floor, or null. Pure. */
+/**
+ * One alert for every fee account below its floor and every runner whose
+ * account is not named, or null. Pure.
+ */
 export function feeBalanceAlert(
   balances: FeeBalance[],
   floors: { warnXlm: number; criticalXlm: number } = { warnXlm: WARN_XLM, criticalXlm: CRITICAL_XLM },
+  unnamed: { label: string; key: string }[] = [],
 ): Alert | null {
   const low = balances.filter((b) => b.spendableXlm === null || b.spendableXlm < floors.warnXlm)
-  if (low.length === 0) return null
+  if (low.length === 0 && unnamed.length === 0) return null
   const critical = low.some((b) => b.spendableXlm === null || b.spendableXlm < floors.criticalXlm)
   const describe = (b: FeeBalance) =>
     b.spendableXlm === null
       ? `the ${b.label} account ${b.address} does not exist`
       : `the ${b.label} can spend ${b.spendableXlm.toFixed(2)} XLM`
+  const parts: string[] = []
+  if (low.length > 0) {
+    parts.push(
+      `${low.map(describe).join('; ')} (warn below ${floors.warnXlm}, critical below ${floors.criticalXlm}). ` +
+        `A runner that cannot pay its fee fails every settle it tries. Top it up: ` +
+        low.map((b) => explorerAccountUrl(b.address)).join(' '),
+    )
+  }
+  if (unnamed.length > 0) {
+    parts.push(
+      `The fee account of the ${unnamed.map((u) => `${u.label} (${u.key})`).join(' and ')} is not named on this ` +
+        `deployment, so its balance is not watched. Name it.`,
+    )
+  }
   return {
     severity: critical ? 'critical' : 'warning',
-    title: critical ? 'Settlement fee account nearly empty' : 'Settlement fee account running low',
-    message:
-      `${low.map(describe).join('; ')} (warn below ${floors.warnXlm}, critical below ${floors.criticalXlm}). ` +
-      `A runner that cannot pay its fee fails every settle it tries. Top it up: ` +
-      low.map((b) => explorerAccountUrl(b.address)).join(' '),
-    fields: low.map((b) => ({
-      label: b.label,
-      value: b.spendableXlm === null ? 'missing' : `${b.spendableXlm.toFixed(2)} XLM`,
-    })),
+    title: critical
+      ? 'Settlement fee account nearly empty'
+      : low.length > 0
+        ? 'Settlement fee account running low'
+        : 'Settlement fee account not watched',
+    message: parts.join(' '),
+    fields: [
+      ...low.map((b) => ({
+        label: b.label,
+        value: b.spendableXlm === null ? 'missing' : `${b.spendableXlm.toFixed(2)} XLM`,
+      })),
+      ...unnamed.map((u) => ({ label: u.label, value: `not named (${u.key})` })),
+    ],
   }
 }
 
 export async function checkFeeAccounts(): Promise<Alert | null> {
   try {
     const accounts = feeAccounts(process.env)
-    if (accounts.length === 0) return null
+    // Testnet runs with whichever runners an operator has set up; the public
+    // network runs with both.
+    const unnamed = IS_TESTNET ? [] : unnamedRunners(process.env)
     const server = new Horizon.Server(HORIZON_URL)
     const balances = await Promise.all(
       accounts.map(async (a): Promise<FeeBalance> => {
@@ -114,7 +153,7 @@ export async function checkFeeAccounts(): Promise<Alert | null> {
         }
       }),
     )
-    return feeBalanceAlert(balances)
+    return feeBalanceAlert(balances, undefined, unnamed)
   } catch (e: any) {
     return {
       severity: 'critical',
