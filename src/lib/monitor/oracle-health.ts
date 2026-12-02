@@ -31,6 +31,13 @@ import type { Alert } from './notify'
  *     is the market's price, and the vault pays real money against it. So it is
  *     compared with the exchange, and a gap beyond the configured band is
  *     reported whatever the feed's own timestamps say.
+ *   • It keeps less history than the app assumes. ORACLE_HISTORY_SECS is a
+ *     constant, measured once against one feed, and every judgement of whether
+ *     an expired position can still be settled at its price rests on it. The
+ *     feed's real retention is its own and can change. So the record at the
+ *     far end of that window is read on every run, and its absence is
+ *     reported: past that point a position the app calls settleable has
+ *     already lost its price.
  *
  * Split into a pure rule and a reader so the rule can be tested at every
  * boundary without a network.
@@ -42,6 +49,10 @@ const STALE_RESOLUTIONS = Number(process.env.MONITOR_ORACLE_STALE_RESOLUTIONS ??
 // How far the oracle may sit from the exchange before it is reported, in basis
 // points. Warning at the band, critical at twice it.
 const BAND_BPS = Number(process.env.MONITOR_ORACLE_BAND_BPS ?? 200)
+// The retention probe reads this many resolutions inside the assumed window,
+// so a feed that keeps exactly that much history is not reported for the
+// period it is about to drop.
+const EDGE_MARGIN_RESOLUTIONS = 2
 
 export interface OracleReading {
   /** `lastprice`, with no staleness judgement applied. */
@@ -53,6 +64,16 @@ export interface OracleReading {
   missing: Date[]
   /** The exchange's price for the same asset, or null when it could not be had. */
   exchange: number | null
+  /**
+   * The period near the far end of the assumed history window, and whether the
+   * feed still holds a record for it. Absent when it was not probed.
+   */
+  edge?: { at: Date; present: boolean }
+}
+
+/** The period the retention probe reads: just inside the assumed window. */
+export function retentionEdge(now: number, resolutionSecs: number, windowSecs: number = ORACLE_HISTORY_SECS): Date {
+  return new Date(now - (windowSecs - EDGE_MARGIN_RESOLUTIONS * resolutionSecs) * 1000)
 }
 
 /**
@@ -157,6 +178,23 @@ export function oracleHealthAlert(
     }
   }
 
+  // Judged only once the feed is known to be publishing: a feed that stopped a
+  // day ago has no record at the edge either, and that is the alert above.
+  if (r.edge && !r.edge.present) {
+    const hours = (ORACLE_HISTORY_SECS / 3600).toFixed(0)
+    return {
+      severity: 'critical',
+      title: `${unit}: oracle keeps less history than the app assumes`,
+      message:
+        `The ${feed} feed has no record for ${r.edge.at.toISOString()}, inside the ${hours}h ` +
+        `history window the settlement runner and the monitor assume (ORACLE_HISTORY_SECS). ` +
+        `A position expired that long ago and not yet priced on chain can no longer settle at its ` +
+        `expiry's price, though the app still treats it as settleable. Record each expiry's price ` +
+        `(record_price) as soon as it passes, and set the window to what the feed really keeps.`,
+      fields: [...fields, { label: 'edge_probed', value: r.edge.at.toISOString() }],
+    }
+  }
+
   if (bps !== null && bps >= BAND_BPS) {
     const far = bps >= BAND_BPS * 2
     return {
@@ -180,9 +218,11 @@ export async function checkOracleHealth(asset: UnderlyingAsset): Promise<Alert |
   try {
     const now = Date.now()
     const probed = expiriesAtRisk(asset, now)
-    const [last, records, exchange] = await Promise.all([
+    const edgeAt = retentionEdge(now, REFLECTOR_RESOLUTION_SECS)
+    const [last, records, edgeRecord, exchange] = await Promise.all([
       reflectorLastPriceRecord(asset),
       Promise.all(probed.map((d) => reflectorPriceAt(d.getTime(), asset))),
+      reflectorPriceAt(edgeAt.getTime(), asset),
       // The exchange is a second opinion, not a dependency: without it the
       // staleness and the hole are still judged.
       fetchCloses('1m', 1, asset)
@@ -197,6 +237,7 @@ export async function checkOracleHealth(asset: UnderlyingAsset): Promise<Alert |
         probed,
         missing: probed.filter((_, i) => records[i] === null),
         exchange,
+        edge: { at: edgeAt, present: edgeRecord !== null },
       },
       now,
     )
