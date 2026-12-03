@@ -40,6 +40,16 @@ vi.mock('@/lib/vault-contract', async (importOriginal) => ({
   getVaultLimits: async (asset: any) => asset.onchainLimits,
   getExposure: async () => 0,
 }))
+// The step after the trustline check reads the spot price off Reflector and
+// Binance. Left real, the "trustline held" case went out to the network and
+// timed out whenever either was slow; a feed that answers "down" stops the
+// route at a known, later step instead.
+vi.mock('@/lib/spot', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../spot')>()),
+  getSpot: async () => {
+    throw new Error('spot feed down (test)')
+  },
+}))
 vi.mock('@/lib/rate-limit', () => ({
   rateLimit: () => ({ ok: true }),
   durableRateLimit: async () => ({ ok: true }),
@@ -123,8 +133,11 @@ describe('the co-signature on an issued book', () => {
   })
 
   it('trustline held: passes the check and goes on to the next one', async () => {
-    const { body } = await cosignBtc()
+    const { status, body } = await cosignBtc()
     expect(body.code).not.toBe('trustline_required')
     expect(body.code).not.toBe('trustline_check_unavailable')
+    // Reached the price step, which the fake feed refuses.
+    expect(status).toBe(503)
+    expect(body.code).toBe('price_feed_unavailable')
   })
 })
