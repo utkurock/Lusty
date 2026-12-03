@@ -30,6 +30,34 @@ export const ORACLE_HISTORY_SECS = 24 * 60 * 60
  */
 export const UNPRICED_RELEASE_SECS = 30 * 24 * 60 * 60
 
+/**
+ * What an instance holds for an expiry the oracle has dropped: its recorded
+ * price (v5+), no price (v5+), no `recorded_price` at all (v4), or a read that
+ * failed.
+ */
+export type PastWindowPrice = 'recorded' | 'unrecorded' | 'unsupported' | 'unknown'
+
+/**
+ * Where an expired, unsettled position stands once the oracle no longer has
+ * its expiry. A recorded price settles it whenever the sweep gets there; no
+ * price means the contract releases it to its owner as kept at `releaseAt`;
+ * a v4 instance has neither, and the collateral stays escrowed.
+ */
+export interface PastWindow {
+  price: PastWindowPrice
+  releaseAt: string | null
+}
+
+export function pastWindow(expiry: Date, price: PastWindowPrice): PastWindow {
+  return {
+    price,
+    releaseAt:
+      price === 'unrecorded'
+        ? new Date(expiry.getTime() + UNPRICED_RELEASE_SECS * 1000).toISOString()
+        : null,
+  }
+}
+
 /** Whether the oracle can still price this expiry. */
 export function withinOracleWindow(expiry: Date, now: Date = new Date()): boolean {
   return now.getTime() <= expiry.getTime() + ORACLE_HISTORY_SECS * 1000

@@ -58,6 +58,9 @@ describe('backfillPositionApr', () => {
 describe('GET /api/vault/positions', () => {
   const backfill = vi.fn(async (..._a: any[]) => {})
   const opened = Date.now() - 2 * DAY
+  // Expired three days ago: past the oracle's day of history.
+  const lapsed = new Date(Math.floor((Date.now() - 3 * DAY) / 1000) * 1000)
+  const recordedPrice = vi.fn(async (..._a: any[]) => 'unrecorded' as const)
 
   let route: typeof import('@/app/api/vault/positions/route')
 
@@ -70,7 +73,16 @@ describe('GET /api/vault/positions', () => {
           id: 7, owner: OWNER, side: 'call', collateral: 10_000, strike: 0.3,
           expiry: new Date(opened + 10 * DAY), premium: 25, settled: false, outcome: 'open',
         },
+        {
+          id: 8, owner: OWNER, side: 'put', collateral: 50, strike: 0.3,
+          expiry: lapsed, premium: 1, settled: false, outcome: 'open',
+        },
+        {
+          id: 9, owner: OWNER, side: 'put', collateral: 50, strike: 0.3,
+          expiry: lapsed, premium: 1, settled: false, outcome: 'open',
+        },
       ],
+      getRecordedPrice: (...a: any[]) => recordedPrice(...a),
     }))
     vi.doMock('@/lib/db-queries', () => ({
       backfillPositionApr: (...a: any[]) => backfill(...a),
@@ -115,6 +127,31 @@ describe('GET /api/vault/positions', () => {
     expect(apr).toBe(out.positions[0].apr)
     // No third argument: the day's close is shown, never stored as the open.
     expect(backfill.mock.calls[0]).toHaveLength(2)
+  })
+
+  it('says what happens to a position the oracle no longer prices', async () => {
+    recordedPrice.mockClear()
+    const out = await (await get('192.0.2.4')).json()
+    const byId = new Map(out.positions.map((p: any) => [p.positionId, p]))
+
+    // Not yet expired: nothing to say.
+    expect((byId.get(7) as any).pastWindow).toBeNull()
+    // No recorded price: released as kept thirty days after expiry.
+    expect((byId.get(8) as any).pastWindow).toEqual({
+      price: 'unrecorded',
+      releaseAt: new Date(lapsed.getTime() + 30 * DAY).toISOString(),
+    })
+    // The price belongs to the expiry: one read for both positions on it.
+    expect(recordedPrice).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports an unreadable instance as unknown instead of failing the page', async () => {
+    recordedPrice.mockRejectedValueOnce(new Error('rpc down'))
+    const res = await get('192.0.2.5')
+    expect(res.status).toBe(200)
+    const out = await res.json()
+    const lapsedRow = out.positions.find((p: any) => p.positionId === 8)
+    expect(lapsedRow.pastWindow).toEqual({ price: 'unknown', releaseAt: null })
   })
 
   it('limits per client, so minting addresses does not mint budget', async () => {

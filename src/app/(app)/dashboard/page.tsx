@@ -23,7 +23,7 @@ import {
   logoOf,
   type UnderlyingSymbol,
 } from '@/lib/assets'
-import { withinOracleWindow } from '@/lib/oracle-window'
+import { withinOracleWindow, type PastWindow } from '@/lib/oracle-window'
 import { explorerTxUrl } from '@/lib/stellar'
 
 // Mirrors DbPosition from the /api/vault/positions response. Positions are read
@@ -50,6 +50,8 @@ interface Position {
    * the way to the card rather than flattened into settled/not.
    */
   outcome?: 'open' | 'kept' | 'assigned'
+  /** Set by the server for an unsettled position the oracle no longer prices. */
+  pastWindow?: PastWindow | null
   /** What settlement actually paid, in the token it paid in. */
   /** What settlement paid, in whichever asset paid it — cash, or the book's own. */
   payout?: { amount: number; asset: string } | null
@@ -411,21 +413,67 @@ function Settlement({ position }: { position: Position }) {
 }
 
 /**
- * Expired, unsettled, and past the oracle's history window.
+ * Where an expired, unsettled position past the oracle's history window
+ * stands; null for every other position. The server reads the instance; a
+ * position it said nothing about is unknown rather than assumed lost.
+ */
+function pastWindowOf(p: Position): PastWindow | null {
+  if (
+    p.settled ||
+    p.expiryIso === null ||
+    !isExpired(p.expiryIso) ||
+    withinOracleWindow(new Date(p.expiryIso))
+  ) {
+    return null
+  }
+  return p.pastWindow ?? { price: 'unknown', releaseAt: null }
+}
+
+/**
+ * Past the window with no price to settle at.
  *
- * No runner and no stranger can close one of these now — the reading the
- * contract settles against has been pruned and there is no admin path — so it
- * is finished in every sense except the one the contract records. Calling it
- * "awaiting settlement" is a promise nothing can keep, and leaving it among
- * the open positions overstates what is still live.
+ * A recorded price still settles the position, late, so that one stays among
+ * the open ones. Without it nothing settles it at its price any more: a v5+
+ * instance releases it to its owner as kept thirty days after expiry, a v4
+ * instance never does. Either way "awaiting settlement" would be a promise
+ * nothing keeps, and counting it as open overstates what is still live.
  */
 function isStranded(p: Position): boolean {
-  return (
-    !p.settled &&
-    p.expiryIso !== null &&
-    isExpired(p.expiryIso) &&
-    !withinOracleWindow(new Date(p.expiryIso))
-  )
+  const w = pastWindowOf(p)
+  return w !== null && w.price !== 'recorded'
+}
+
+const releaseDay = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+
+/** The short status and its explanation for a position the oracle no longer prices. */
+function pastWindowLabel(w: PastWindow): { text: string; title: string } {
+  switch (w.price) {
+    case 'recorded':
+      return {
+        text: 'settles at recorded price',
+        title:
+          'The oracle no longer holds this expiry, but its price was recorded on chain, so the contract settles it at that price.',
+      }
+    case 'unrecorded':
+      return {
+        text: w.releaseAt ? `returned as kept ${releaseDay(w.releaseAt)}` : 'returned as kept',
+        title:
+          'No price was recorded for this expiry before the oracle dropped it. Thirty days after expiry the contract returns the collateral to you as kept, whatever the price was.',
+      }
+    case 'unsupported':
+      return {
+        text: 'collateral stuck',
+        title:
+          'This position is on a v4 instance, which has no recorded price and no release. The collateral stays escrowed.',
+      }
+    default:
+      return {
+        text: 'past oracle window',
+        title:
+          'Whether a price was recorded for this expiry could not be read. Refresh to check again.',
+      }
+  }
 }
 
 /**
@@ -440,6 +488,8 @@ function PositionRow({ p }: { p: Position }) {
   const days = daysRemaining(p.expiryIso)
   const expired = isExpired(p.expiryIso)
   const stranded = isStranded(p)
+  const past = pastWindowOf(p)
+  const pastLabel = past ? pastWindowLabel(past) : null
   const isCall = p.type === 'call'
   /**
    * What the row is named after.
@@ -551,9 +601,11 @@ function PositionRow({ p }: { p: Position }) {
                 pay out in different tokens. */}
             {p.settled
               ? (p.outcome ?? 'yes')
-              : stranded
-                ? 'oracle window closed'
-                : expired
+              : past?.price === 'unrecorded' && past.releaseAt
+                ? `release ${releaseDay(past.releaseAt)}`
+                : stranded
+                  ? 'oracle window closed'
+                  : expired
                   ? 'now'
                   : `${days}d`}
           </div>
@@ -571,12 +623,11 @@ function PositionRow({ p }: { p: Position }) {
             <span
               className={`font-mono text-tiny ${stranded ? 'text-accent-red' : 'text-ink-2'}`}
               title={
-                stranded
-                  ? 'Settlement is priced at the oracle\u2019s reading for the expiry timestamp, and that reading has been pruned. The collateral stays escrowed.'
-                  : 'Settled by the contract against the oracle price at expiry. Anyone can trigger it; a scheduled runner does.'
+                pastLabel?.title ??
+                'Settled by the contract against the oracle price at expiry. Anyone can trigger it; a scheduled runner does.'
               }
             >
-              {stranded ? 'collateral stuck' : 'settles on chain'}
+              {pastLabel?.text ?? 'settles on chain'}
             </span>
           )}
           <a
@@ -646,7 +697,9 @@ export default function DashboardPage() {
   // record; only one of them is a thing to watch.
   const archived = positions.filter((p) => p.settled || isStranded(p))
   const active = positions.filter((p) => !p.settled && !isStranded(p))
-  const stuckCount = archived.filter(isStranded).length
+  // Only a v4 position is stuck for good; one awaiting its release comes back.
+  const stuckCount = archived.filter((p) => pastWindowOf(p)?.price === 'unsupported').length
+  const releasingCount = archived.filter((p) => pastWindowOf(p)?.price === 'unrecorded').length
 
   const totalPremium = positions.reduce((s, p) => s + p.premium, 0)
   const totalNotional = positions.reduce(
@@ -777,6 +830,7 @@ export default function DashboardPage() {
             History
             <span className="text-ink-faint">
               {archived.length} closed
+              {releasingCount > 0 && ` \u00b7 ${releasingCount} awaiting release`}
               {stuckCount > 0 && ` \u00b7 ${stuckCount} stuck`}
             </span>
           </button>
@@ -822,7 +876,7 @@ export default function DashboardPage() {
                   {
                     label: 'Open positions',
                     // Stranded positions are not open. Their collateral is
-                    // gone, not at work, and counting them here would say the
+                    // not at work, and counting them here would say the
                     // wallet has more running than it does.
                     value: active.length,
                     sub:

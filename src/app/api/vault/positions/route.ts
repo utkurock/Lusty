@@ -11,6 +11,7 @@ import { getClientIp } from '@/lib/anti-spam'
 import { expiryLabel } from '@/lib/expiries'
 import {
   getPositionsOf,
+  getRecordedPrice,
   settlementPayout,
   VAULT_ID,
   type VaultPosition,
@@ -23,6 +24,12 @@ import {
 import { settleableUnderlyings, type UnderlyingAsset } from '@/lib/assets'
 import { getDailyCloses, closeOn, type DatedClose } from '@/lib/price-history'
 import { realizedApr } from '@/lib/apr'
+import {
+  pastWindow,
+  withinOracleWindow,
+  type PastWindow,
+  type PastWindowPrice,
+} from '@/lib/oracle-window'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -70,6 +77,12 @@ export interface PositionView extends DbPosition {
    * shown as unknown, never as 0.00%.
    */
   aprSource: 'recorded' | 'derived' | null
+  /**
+   * For an expired, unsettled position the oracle no longer has a price for:
+   * whether the instance recorded one, and if not when it releases the
+   * collateral. Null for every other position.
+   */
+  pastWindow: PastWindow | null
 }
 
 export async function GET(req: Request) {
@@ -174,6 +187,8 @@ export async function GET(req: Request) {
       }
     }
 
+    const recorded = await readPastWindowPrices(answered)
+
     const positions = answered.flatMap((b) =>
       b.positions.map((p) =>
         merge(
@@ -182,7 +197,8 @@ export async function GET(req: Request) {
           b.asset,
           byPosition.get(`${b.asset.symbol}#${p.id}`),
           settlements.get(settlementKey(b.asset.contracts.vault, p.id)),
-          closes.get(b.asset.symbol) ?? []
+          closes.get(b.asset.symbol) ?? [],
+          recorded.get(pastWindowKey(b.asset, p.expiry))
         )
       )
     )
@@ -230,6 +246,40 @@ export async function GET(req: Request) {
   }
 }
 
+const pastWindowKey = (asset: UnderlyingAsset, expiry: Date) =>
+  `${asset.contracts.vault}|${expiry.getTime()}`
+
+/**
+ * What each instance holds for the expiries of positions the oracle can no
+ * longer price. One read per instance and expiry, not per position: the price
+ * belongs to the expiry. A failed read is 'unknown' rather than a failed page.
+ */
+async function readPastWindowPrices(
+  books: { asset: UnderlyingAsset; positions: VaultPosition[] }[],
+  now: Date = new Date()
+): Promise<Map<string, PastWindowPrice>> {
+  const wanted = new Map<string, { asset: UnderlyingAsset; expiry: Date }>()
+  for (const { asset, positions } of books) {
+    for (const p of positions) {
+      if (p.settled || p.expiry > now || withinOracleWindow(p.expiry, now)) continue
+      wanted.set(pastWindowKey(asset, p.expiry), { asset, expiry: p.expiry })
+    }
+  }
+  const out = new Map<string, PastWindowPrice>()
+  await Promise.all(
+    [...wanted].map(async ([key, { asset, expiry }]) => {
+      out.set(
+        key,
+        await getRecordedPrice(expiry, asset).catch((err) => {
+          console.warn(`vault/positions: ${asset.symbol} recorded price unreadable`, err)
+          return 'unknown' as const
+        })
+      )
+    })
+  )
+  return out
+}
+
 /**
  * Contract state, plus the off-chain fields it does not carry. Only the APR
  * and the transaction hashes come from the mirror — every economic field is
@@ -241,7 +291,8 @@ function merge(
   asset: UnderlyingAsset,
   mirror: DbPosition | undefined,
   settlement: SettlementRecord | undefined,
-  closes: DatedClose[]
+  closes: DatedClose[],
+  pastWindowPrice: PastWindowPrice | undefined
 ): PositionView {
   const openedAt = mirror?.createdAt ?? null
   const spotAtOpen =
@@ -280,6 +331,7 @@ function merge(
     settlePrice: settlement?.priceUsd ?? null,
     settledAt: settlement?.at ?? null,
     settleHash: settlement?.txHash ?? null,
+    pastWindow: pastWindowPrice ? pastWindow(position.expiry, pastWindowPrice) : null,
   }
 }
 
