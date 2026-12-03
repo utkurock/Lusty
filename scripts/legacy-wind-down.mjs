@@ -42,7 +42,10 @@ import {
   TransactionBuilder,
 } from '@stellar/stellar-sdk'
 import pg from 'pg'
-import { HORIZON_URL, PASSPHRASE } from './lib/network.mjs'
+import { HORIZON_URL, PASSPHRASE, requireTestnet } from './lib/network.mjs'
+
+// The retired rail lived on testnet only; the public network never had it.
+requireTestnet('legacy-wind-down.mjs')
 
 const PLAN_FILE = 'scripts/.wind-down-plan.json'
 const OPS_PER_TX = 90 // Stellar allows 100; leave room and stay under the fee cap.

@@ -100,6 +100,8 @@ describe('the testnet-only scripts', () => {
     'seed-lusd-offers.mjs',
     'seed-route-liquidity.mjs',
     'anchor-bridge-setup.mjs',
+    'verify-routing.mjs',
+    'legacy-wind-down.mjs',
   ])('%s refuses the public network before it signs anything', (script) => {
     const cwd = mkdtempSync(path.join(tmpdir(), 'lusty-net-'))
     let out = ''

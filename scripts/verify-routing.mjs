@@ -27,7 +27,10 @@ import {
   TransactionBuilder,
 } from '@stellar/stellar-sdk'
 import { execFileSync } from 'node:child_process'
-import { HORIZON_URL, PASSPHRASE } from './lib/network.mjs'
+import { HORIZON_URL, PASSPHRASE, requireTestnet } from './lib/network.mjs'
+
+// LUSD, the distributor and the USDC route are testnet's; the public network has none of them.
+requireTestnet('verify-routing.mjs')
 
 try {
   process.loadEnvFile('.env.local')
