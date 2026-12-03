@@ -92,10 +92,11 @@ export function ArchitectureBody() {
           the database mirrors it.
         </P>
         <Today>
-          Two vault v4 instances run from one wasm hash, an XLM book and a BTC
-          book with LBTC collateral. Positions on both have settled end to end
-          against the live Reflector feed, four of them from an unrelated
-          account. The pre-custody operational book was settled in full and its
+          Two vault v5 instances run from one wasm hash, an XLM book and a BTC
+          book with LBTC collateral. The v4 instances they replaced settled
+          positions end to end against the live Reflector feed, four of them
+          from an unrelated account, and are still swept for what was opened
+          on them. The pre-custody operational book was settled in full and its
           payout route deleted, so no request path can move user collateral.
         </Today>
 
@@ -229,8 +230,9 @@ set_limits, add_quoter, remove_quoter   admin only`}</Pre>
         <P>
           Opening a call follows the same rule, since its premium ceiling needs a
           price; puts, collateralized in cash, keep trading through an outage.
-          The undeployed v5 stores each expiry price on chain at first
-          settlement and releases an unpriced position as kept after 30 days.
+          v5 stores each expiry price on chain at its first settlement, or when
+          anyone calls <Code>record_price</Code> inside the window, and releases
+          a position whose expiry was never priced as kept after 30 days.
         </P>
 
         {/* 6 */}
@@ -268,9 +270,12 @@ wallet signs ──► open(owner, kind, amount, strike, expiry, premium, quoter
           No server takes part; the caller pays the fee and gains nothing. A
           runner (<Code>/api/cron/settle</Code>, every two hours) closes expired
           positions with no privilege anyone else lacks. It has a deadline: once
-          Reflector prunes the expiry reading, about a day later, v4 fails
-          closed and the collateral stays escrowed with no admin override, so
-          the runner reports each position&apos;s deadline. The old server
+          Reflector prunes the expiry reading, about a day later, a v5 instance
+          settles only at a price it recorded for that expiry, and without one
+          returns the collateral as kept after 30 days; a v4 instance fails
+          closed and keeps it escrowed. When a settle fails inside the window
+          the runner records that expiry&apos;s price, so the position settles
+          at it later, and it reports each position&apos;s deadline. The old server
           payout route, which could move user collateral, was deleted after its
           book was settled.
         </P>
@@ -357,8 +362,10 @@ APR ladder : nearest strike pinned to 120% × min(1, days / ref),
 
         {/* 10 */}
         <H2 id="addresses">10. Deployed addresses (testnet)</H2>
-        <Pre>{`Soroban vault (XLM book)   CBJZGTCF2PJVHX2BNFTFZ2L2LX6DWD5JMTLHNCVYTSOD3BLVSXZRUCJZ
-Soroban vault (BTC book)   CBQEACXAOZMCU3YOUWDC3MWXDSQBWKNGKBA6XMRPY5D5JQRNP2HLMVEU
+        <Pre>{`Soroban vault v5 (XLM)     CDRRLRY3KSYAGKMSHBQ6NWQNWPVSF46DTNEADJBONMNJ7USF32H32TE2
+Soroban vault v5 (BTC)     CCE2WCB43ZGSWPLD3XRCECOYGXPBH5625RZZHJDHLQ4HD6YR35K2OYHQ
+Retired vault v4 (XLM)     CBJZGTCF2PJVHX2BNFTFZ2L2LX6DWD5JMTLHNCVYTSOD3BLVSXZRUCJZ
+Retired vault v4 (BTC)     CBQEACXAOZMCU3YOUWDC3MWXDSQBWKNGKBA6XMRPY5D5JQRNP2HLMVEU
 Reflector oracle (CEX/DEX) CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63
 XLM SAC (collateral)       CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC
 LBTC SAC (collateral)      CDLI2GIDMYZQHK2K3TIGV5O2HQQRT36C5MV3IQWO6LX22YFTF43X74LU

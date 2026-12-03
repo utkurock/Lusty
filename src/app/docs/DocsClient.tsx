@@ -143,7 +143,7 @@ const GROUPS: Group[] = [
               hedges.
             </P>
             <Today>
-              Lusty runs on Stellar testnet. The Soroban vault contract (v4)
+              Lusty runs on Stellar testnet. The Soroban vault contract (v5)
               escrows every position, in one instance for an XLM book and one
               for a BTC book with LBTC collateral. At expiry anyone can call{' '}
               <Code>settle(id)</Code>, which pays the owner at the Reflector
@@ -469,9 +469,10 @@ apr        = min(apr_self × scale, target_top) × (1 − 0.5 × utilization) ×
               <li>
                 After expiry anyone can call <Code>settle(id)</Code>, and a
                 runner does so every two hours. It must happen within about a
-                day, while Reflector still holds the expiry price; after that
-                the v4 contract refuses to settle and the collateral stays
-                escrowed.
+                day, while Reflector still holds the expiry price. After that
+                the contract settles at the price it recorded for the expiry;
+                if none was recorded it returns your collateral as kept 30
+                days after expiry.
               </li>
             </List>
             <H>Oracle</H>
@@ -712,7 +713,7 @@ max premium               20% of collateral at the oracle price`}
         body: (
           <>
             <Today>
-              The vault contract (v4) escrows every position on Stellar testnet.
+              The vault contract (v5) escrows every position on Stellar testnet.
               Collateral leaves only through <Code>settle(id)</Code>, which
               anyone can call and which pays the owner at the oracle&apos;s
               expiry price. No server path can move it; the pre-custody book was
@@ -739,10 +740,12 @@ max premium               20% of collateral at the oracle price`}
                 position, and a fix means redeploying and migrating.
               </li>
               <li>
-                A position must be settled within about a day of expiry. On v4,
-                one left past that window stays escrowed with no admin override.
-                The undeployed v5 records the expiry price on chain and releases
-                an unpriced position after 30 days.
+                A position should be settled within about a day of expiry,
+                while the oracle holds the price. Past that, v5 settles at the
+                expiry price it recorded on chain, or, if none was recorded,
+                returns the collateral as kept after 30 days, whether or not
+                the position was in the money. Positions on the retired v4
+                instances have no such fallback and stay escrowed.
               </li>
               <li>
                 Deposits halt automatically on a volatility spike, oracle stress
@@ -793,7 +796,7 @@ max premium               20% of collateral at the oracle price`}
             <H>Blockchain</H>
             <List>
               <li>
-                <strong>Soroban</strong>: the vault contract (Rust, v4), deployed
+                <strong>Soroban</strong>: the vault contract (Rust, v5), deployed
                 twice from one wasm hash for the XLM and BTC books.
               </li>
               <li>
@@ -810,7 +813,10 @@ max premium               20% of collateral at the oracle price`}
             </List>
             <H>In the repository, not yet deployed</H>
             <List>
-              <li>Vault v5, with on-chain expiry prices and a 30-day release.</li>
+              <li>
+                Vault v6, with a guardian that can pause new positions and a cap
+                on each leg&apos;s total open interest.
+              </li>
               <li>An ETH book, waiting on a vault instance and an asset issuer.</li>
             </List>
             <H>Smart-contract tooling</H>
