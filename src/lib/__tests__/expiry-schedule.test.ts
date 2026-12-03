@@ -7,7 +7,6 @@ import {
   getExpiryOptions,
   maxOpenExpiryDays,
   minDaysToExpiry,
-  openExpiryCount,
   upcomingExpiryDates,
 } from '../expiries'
 import { pricingDaysFor } from '../quote-inputs'
@@ -74,7 +73,6 @@ describe('a book keeps its own number of expiries open', () => {
     for (const openExpiries of [1, 2, 3, 5]) {
       const a = book('ZZZ', { openExpiries, minDaysToExpiry: 2, tenorDays: 7 })
       expect(upcomingExpiryDates(NOW, a.expiry)).toHaveLength(openExpiries)
-      expect(openExpiryCount(a.expiry)).toBe(openExpiries)
     }
   })
 

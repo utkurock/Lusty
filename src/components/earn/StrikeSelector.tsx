@@ -10,7 +10,6 @@ import { useSpotPrice } from '@/hooks/useSpotPrice'
 import { useVaultStats } from '@/hooks/useVaultStats'
 import { getExpiryOptions, ExpiryOption } from '@/lib/expiries'
 import { StablePicker, Stable } from '@/components/shared/StablePicker'
-import { savePosition } from '@/lib/positions'
 import { buildTrustlineTx, hasTrustline, trustlinesRequired } from '@/lib/swap'
 import { useBalance } from '@/hooks/useBalance'
 import { USDC_CODE, USDC_ISSUER, USDC_ROUTES_TO_CASH } from '@/lib/usdc'
@@ -613,36 +612,6 @@ export function StrikeSelector({ assetSymbol, type }: StrikeSelectorProps) {
       setSuccess(`✓ ${formatUsdc(paidPremium)} upfront received · position #${opened.id}`)
       setSuccessHash(depositHash)
       setAmountStr('')
-
-      // Cache the position locally for an instant dashboard render. Contract
-      // state is the source of truth; this is only what we already know.
-      savePosition({
-        id: depositHash,
-        address,
-        type,
-        // What the position is ESCROWED in, which on a put is the vault's
-        // cash whatever funded it. A USDC deposit is converted before the open
-        // (step 1b), so recording USDC here would label a position that
-        // settles back in the cash — and the dashboard reads this field for
-        // both the collateral's name and its icon.
-        asset: type === 'call' ? assetSymbol : asset.cash.code,
-        collateralAmount: amount,
-        strikePrice: selectedStrike.strike,
-        strikeIndex: selectedIdx,
-        // The quote that was paid, not the one that was on screen.
-        apr: fresh.apr,
-        premium: paidPremium,
-        depositHash,
-        // Escrow and premium now settle in the same transaction, so there is
-        // no separate payout hash to record.
-        premiumHash: depositHash,
-        positionId: opened.id,
-        expiryIso,
-        expiryLabel: expiry.label,
-        daysToExpirySnapshot: fresh.daysToExpiry,
-        createdAt: Date.now(),
-        settled: false,
-      })
 
       // Optimistic UI: bump utilization on the selected expiry so APR
       // responds immediately even before the next vault-stats poll lands.

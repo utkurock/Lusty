@@ -9,7 +9,7 @@ import {
   TransactionBuilder,
 } from '@stellar/stellar-sdk'
 import { LUSD_ISSUER } from '@/lib/lusd'
-import { ANCHOR_ASSET_CODE, ANCHOR_ASSET_ISSUER, BRIDGE_MIN_AMOUNT } from '@/lib/anchor/config'
+import { ANCHOR_ASSET_ISSUER, BRIDGE_MIN_AMOUNT } from '@/lib/anchor/config'
 import {
   isBridgeDirection,
   legsOf,

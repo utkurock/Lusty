@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { StrKey } from '@stellar/stellar-sdk'
 import { declare, type AssetDeclaration } from '../assets/schema'
-import { validateAsset } from '../assets/validate'
+import { describeIssues, validateAsset } from '../assets/validate'
 
 const VAULT = StrKey.encodeContract(Buffer.alloc(32, 0x31))
 const TOKEN = StrKey.encodeContract(Buffer.alloc(32, 0x32))
@@ -275,7 +275,7 @@ describe('the registry under a broken declaration', () => {
     expect(reg.enabledUnderlyings().map((a) => a.symbol)).toEqual(['XLM', 'BTC'])
     // ETH is declared and has no instance, so it is gated here and stays
     // gated — which is M2-07's point, not a failure of this one.
-    expect(reg.gatedUnderlyings().map((g) => g.symbol)).toEqual(['ETH'])
+    expect(reg.allUnderlyings().filter((a) => !a.enabled).map((a) => a.symbol)).toEqual(['ETH'])
   })
 
   it('gates only the book whose capacity stops making sense', async () => {
@@ -290,10 +290,10 @@ describe('the registry under a broken declaration', () => {
     expect(reg.enabledUnderlyings().map((a) => a.symbol)).toEqual(['XLM'])
     expect(reg.resolveUnderlying('btc')).toBeNull()
 
-    const gated = reg.gatedUnderlyings()
-    expect(gated.map((g) => g.symbol)).toEqual(['BTC', 'ETH'])
+    const gated = reg.allUnderlyings().filter((a) => !a.enabled)
+    expect(gated.map((a) => a.symbol)).toEqual(['BTC', 'ETH'])
     expect(gated[0].issues[0].kind).toBe('invalid')
-    expect(gated[0].reasons.join(' ')).toMatch(/callMonthlyCap/)
+    expect(describeIssues(gated[0].issues).join(' ')).toMatch(/callMonthlyCap/)
   })
 
   it('still settles a gated book, because collateral has to come back', async () => {

@@ -103,13 +103,11 @@ describe('reads address the instance they are given', () => {
     await vault.getVaultLimits(assets.BTC).catch(() => {})
     await vault.getExposure('call', new Date(), assets.BTC).catch(() => {})
     await vault.getPosition(3, assets.BTC).catch(() => {})
-    await vault.getVaultQuoters(assets.BTC).catch(() => {})
 
     expect(seen.map((s) => s.method)).toEqual([
       'limits',
       'exposure',
       'position',
-      'quoters',
     ])
     expect(seen.every((s) => s.contract === BTC_VAULT)).toBe(true)
   })

@@ -48,9 +48,8 @@ const anExpiry = () => new Date(Date.now() + 7 * 86_400_000).toISOString()
 describe('every read is scoped to one underlying', () => {
   it('asks the database for the asset it was given', async () => {
     await state.computeOpenBuckets(new Date(), BTC)
-    await state.computeOpenExposure(BTC)
 
-    expect(queries).toHaveLength(2)
+    expect(queries).toHaveLength(1)
     for (const q of queries) {
       expect(q.text).toMatch(/underlying = \$\d/)
       expect(q.params).toContain('BTC')
@@ -62,7 +61,7 @@ describe('every read is scoped to one underlying', () => {
     // M2-06 took the default away. A read that cannot name its book is a
     // compile error now, not a silent XLM query — so the only thing left to
     // assert is that naming one is what scopes the query.
-    await state.computeOpenExposure(XLM)
+    await state.computeOpenBuckets(new Date(), XLM)
     expect(queries[0].params).toContain('XLM')
   })
 })

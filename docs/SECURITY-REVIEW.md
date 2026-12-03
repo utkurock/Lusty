@@ -65,7 +65,7 @@ not have to guess where "signed-quote verification" lives.
 | Quote signing, reservations and replay | `src/lib/quoter.ts`, `src/lib/quote-policy.ts`, `src/lib/launch-gate.ts` (the controlled launch's per-wallet ceiling), `src/lib/quote-client.ts`, `src/lib/idempotency.ts`, `src/app/api/vault/quote`, `src/app/api/vault/authorize` |
 | Limits reconciliation before anything is quoted | `src/lib/vault-limits.ts` (declared ↔ instance, fail-closed after a one-hour grace) |
 | Pause read | `src/lib/vault-contract.ts` (`getVaultPaused`), refused at quote and authorize |
-| Deposit indexing and position proof | `src/lib/deposit-client.ts`, `src/lib/open-proof.ts`, `src/lib/positions.ts`, `src/app/api/vault/deposit` |
+| Deposit indexing and position proof | `src/lib/deposit-client.ts`, `src/lib/open-proof.ts`, `src/app/api/vault/deposit` |
 | Settlement runner | `src/lib/settlement.ts`, `src/lib/settlement-sweep.ts`, `src/lib/settlement-scheduler.ts`, `src/app/api/cron/settle` |
 | Payouts | `src/lib/payout-submit.ts` |
 | Liquidity-routing boundaries | `src/lib/routing/*`, [`LIQUIDITY-ROUTING.md`](./LIQUIDITY-ROUTING.md) |

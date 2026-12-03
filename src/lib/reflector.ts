@@ -152,17 +152,3 @@ export async function reflectorLastPriceRecord(
   return simulateOracleCall('lastprice', [feedAsset(feedOf(asset))])
 }
 
-export async function reflectorLastPrice(
-  asset?: UnderlyingAsset
-): Promise<number | null> {
-  const rec = await reflectorLastPriceRecord(asset)
-  if (rec === null) return null
-  const ageSecs = Math.floor(Date.now() / 1000) - rec.timestamp
-  if (ageSecs > MAX_STALENESS_SECS) {
-    console.warn(
-      `reflector: ${feedOf(asset)} lastprice stale (${ageSecs}s old) — ignoring`
-    )
-    return null
-  }
-  return rec.price
-}

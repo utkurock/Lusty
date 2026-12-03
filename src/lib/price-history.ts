@@ -121,8 +121,3 @@ export function closeOn(series: DatedClose[], at: number): number | null {
   return best.close
 }
 
-/** Test seam. */
-export function resetPriceHistoryCache(): void {
-  cache.clear()
-  inFlight.clear()
-}

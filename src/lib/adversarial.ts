@@ -36,7 +36,6 @@ export const SEVERITY_HINT: Record<ReportSeverity, string> = {
 }
 
 export const BOOKS = ['XLM', 'BTC', 'both', 'n/a'] as const
-export type ReportBook = (typeof BOOKS)[number]
 
 // docs/ADVERSARIAL.md §3, in order; the index + 1 is the class number.
 export const ATTACK_CLASSES = [

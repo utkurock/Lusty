@@ -137,10 +137,6 @@ export function routeFor(send: RoutedAsset, receive: RoutedAsset): Route | null 
   )
 }
 
-export function routeById(id: string): Route | null {
-  return ROUTES.find((r) => r.id === id) ?? null
-}
-
 /**
  * Every asset any route may touch — the two ends of every declared route.
  *

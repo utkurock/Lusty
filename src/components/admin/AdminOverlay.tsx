@@ -118,7 +118,6 @@ export function AdminOverlay() {
   const { connected, address, signTransaction } = useWalletContext()
   const [sessionToken, setSessionToken] = useState<string | null>(null)
   const [isAdmin, setIsAdmin] = useState(false)
-  const [authError, setAuthError] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<Tab>('overview')
   const [stats, setStats] = useState<Stats | null>(null)
@@ -169,7 +168,6 @@ export function AdminOverlay() {
     }
     if (authInProgress.current) return
     authInProgress.current = true
-    setAuthError(null)
 
     ;(async () => {
       try {
@@ -208,7 +206,6 @@ export function AdminOverlay() {
           setSessionToken(verifyData.token)
           setIsAdmin(true)
         } else {
-          setAuthError(verifyData.error ?? 'auth failed')
           setIsAdmin(false)
         }
       } catch (e: any) {

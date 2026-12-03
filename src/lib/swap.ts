@@ -62,11 +62,6 @@ export function classicAsset(a: StellarAsset): Asset | null {
 
 export type AssetCode = 'XLM' | 'LUSD'
 
-export function assetOf(code: AssetCode): Asset {
-  if (code === 'XLM') return Asset.native()
-  return new Asset(LUSD_CODE, LUSD_ISSUER)
-}
-
 /**
  * Build a changeTrust tx so the user can hold an asset. Must be signed and
  * submitted by the user's own wallet. Defaults to LUSD, which is what every
@@ -141,76 +136,3 @@ export interface SwapQuote {
   priceImpactPct: number
 }
 
-export async function quoteStrictSend(
-  source: AssetCode,
-  destination: AssetCode,
-  sourceAmount: string,
-  slippageBps = 50 // 0.5%
-): Promise<SwapQuote | null> {
-  if (source === destination) return null
-  const src = assetOf(source)
-  const dst = assetOf(destination)
-
-  const builder = horizon.strictSendPaths(src, sourceAmount, [dst])
-  const { records } = await builder.call()
-  if (!records.length) return null
-
-  // Best record = highest destination_amount
-  const best = records.reduce((a, b) =>
-    parseFloat(b.destination_amount) > parseFloat(a.destination_amount) ? b : a
-  )
-
-  const destAmount = parseFloat(best.destination_amount)
-  const minDestAmount = (destAmount * (1 - slippageBps / 10_000)).toFixed(7)
-
-  const path: Asset[] = best.path.map((p: any) =>
-    p.asset_type === 'native' ? Asset.native() : new Asset(p.asset_code, p.asset_issuer)
-  )
-
-  // Rough price-impact proxy: distance between best and median
-  const amounts = records.map((r: any) => parseFloat(r.destination_amount)).sort()
-  const median = amounts[Math.floor(amounts.length / 2)]
-  const priceImpactPct = Math.abs(((destAmount - median) / destAmount) * 100)
-
-  return {
-    source,
-    destination,
-    sourceAmount,
-    destAmount: destAmount.toFixed(7),
-    minDestAmount,
-    path,
-    priceImpactPct,
-  }
-}
-
-export async function buildSwapTx(
-  senderAddress: string,
-  quote: SwapQuote
-): Promise<string> {
-  const account = await horizon.loadAccount(senderAddress)
-
-  const tx = new TransactionBuilder(account, {
-    fee: BASE_FEE,
-    networkPassphrase: NETWORK_PASSPHRASE,
-  })
-    .addOperation(
-      Operation.pathPaymentStrictSend({
-        sendAsset: assetOf(quote.source),
-        sendAmount: quote.sourceAmount,
-        destination: senderAddress,
-        destAsset: assetOf(quote.destination),
-        destMin: quote.minDestAmount,
-        path: quote.path,
-      })
-    )
-    .setTimeout(60)
-    .build()
-
-  return tx.toXDR()
-}
-
-export async function submitSignedTx(signedXdr: string): Promise<string> {
-  const tx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE)
-  const res = await horizon.submitTransaction(tx as any)
-  return (res as any).hash
-}

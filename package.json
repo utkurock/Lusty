@@ -20,7 +20,6 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "autoprefixer": "^10.4.0",
-    "lightweight-charts": "^4.2.0",
     "lucide-react": "^0.400.0",
     "next": "15.5.26",
     "pg": "^8.20.0",

@@ -99,25 +99,6 @@ export function enabledUnderlyings(): UnderlyingAsset[] {
 }
 
 /**
- * The declared books that are gated, with the reasons attached. What an
- * operator asks for when a screen is missing an asset, and what /api/health
- * reports so the answer does not depend on having the boot log.
- */
-export function gatedUnderlyings(): Array<{
-  symbol: UnderlyingSymbol
-  issues: UnderlyingAsset['issues']
-  reasons: string[]
-}> {
-  return allUnderlyings()
-    .filter((a) => !a.enabled)
-    .map((a) => ({
-      symbol: a.symbol,
-      issues: a.issues,
-      reasons: describeIssues(a.issues),
-    }))
-}
-
-/**
  * Every deployed vault instance, deduplicated — the set the event indexer
  * streams. Declaring an asset with a vault is what puts it in the feed.
  */
@@ -126,20 +107,6 @@ export function vaultInstances(): string[] {
     .map((a) => a.contracts.vault)
     .filter(Boolean)
   return [...new Set(ids)]
-}
-
-/**
- * The underlying whose vault this contract id is.
- *
- * The reverse of `contracts.vault`, and the only way a read that starts from a
- * chain event can name the book it belongs to: an event carries the contract
- * that emitted it, never the symbol. Null for an id the registry does not
- * know — a retired instance, or another deployment entirely — which callers
- * must treat as "not one of ours" rather than as XLM.
- */
-export function underlyingByVault(contractId: unknown): UnderlyingAsset | null {
-  if (typeof contractId !== 'string' || !contractId) return null
-  return allUnderlyings().find((a) => a.contracts.vault === contractId) ?? null
 }
 
 /**

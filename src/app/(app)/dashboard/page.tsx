@@ -602,7 +602,6 @@ export default function DashboardPage() {
   const [positions, setPositions] = useState<Position[]>([])
   const [portfolio, setPortfolio] = useState<Portfolio | null>(null)
   const [loading, setLoading] = useState(false)
-  const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
   const [showArchive, setShowArchive] = useState(false)
   // Which book is being read. Positions, risk and every figure derived from
   // them belong to one instance — a position id is only unique within one, and
@@ -694,16 +693,6 @@ export default function DashboardPage() {
               {b.symbol}
             </button>
           ))}
-        </div>
-      )}
-
-      {toast && (
-        <div
-          className={
-            'notice mb-4 ' + (toast.kind === 'ok' ? 'notice-ok' : 'notice-error')
-          }
-        >
-          {toast.text}
         </div>
       )}
 

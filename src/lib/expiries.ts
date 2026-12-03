@@ -39,11 +39,6 @@ export function minDaysToExpiry(params: ExpiryParams): number {
   return params.minDaysToExpiry
 }
 
-/** Rolling expiries a book keeps open at once, and its capacity divisor. */
-export function openExpiryCount(params: ExpiryParams): number {
-  return params.openExpiries
-}
-
 // How aggregate vault utilization is spread across the rolling expiries: the
 // front expiry carries 100% of it, mid 60%, back 30%. Reflects real-world flow
 // concentration and means the front-week APR drops first as the vault fills.
@@ -272,6 +267,3 @@ export function dynamicAprFactor(daysToExpiry: number, utilization: number): num
   return Math.max(0, timeFactor * utilFactor)
 }
 
-export function adjustApr(baseApr: number, expiry: ExpiryOption): number {
-  return Math.max(0, baseApr * dynamicAprFactor(expiry.daysToExpiry, expiry.utilization))
-}

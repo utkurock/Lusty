@@ -1,19 +1,10 @@
-// Black-Scholes pricing in TypeScript for frontend display
+// Black-76 option pricing in TypeScript
 // Mirrors the Soroban contract logic but uses JS floats
 
 import type { StrikeParams } from './assets'
 
-// What a book's ladder looked like when there was one book. Kept as the
-// default for the two callers that price without naming an asset — the legacy
-// synchronous previews below — so an unnamed book behaves exactly as it did
-// before the ladder became a per-asset parameter. Every path that names an
-// asset reads the asset's own numbers instead.
+// The strike grid's tick, as a fraction of spot, for a caller that names none.
 const DEFAULT_TICK_FRACTION = 0.01
-const DEFAULT_STRIKE_PARAMS: StrikeParams = {
-  callOtm: [1.02, 1.06, 1.12, 1.2],
-  putOtm: [0.98, 0.94, 0.88, 0.8],
-  tickFraction: DEFAULT_TICK_FRACTION,
-}
 
 export function normalCDF(x: number): number {
   // Standard normal CDF via the Abramowitz-Stegun 7.1.26 erf approximation:
@@ -35,36 +26,6 @@ export function normalCDF(x: number): number {
   const erf = 1.0 - (((((a5 * t + a4) * t) + a3) * t + a2) * t + a1) * t * Math.exp(-z * z)
 
   return 0.5 * (1.0 + sign * erf)
-}
-
-export function blackScholesCall(
-  spot: number,
-  strike: number,
-  timeYears: number,
-  vol: number,
-  rate: number = 0.05
-): number {
-  if (timeYears <= 0) return Math.max(spot - strike, 0)
-
-  const d1 = (Math.log(spot / strike) + (rate + 0.5 * vol * vol) * timeYears) / (vol * Math.sqrt(timeYears))
-  const d2 = d1 - vol * Math.sqrt(timeYears)
-
-  return spot * normalCDF(d1) - strike * Math.exp(-rate * timeYears) * normalCDF(d2)
-}
-
-export function blackScholesPut(
-  spot: number,
-  strike: number,
-  timeYears: number,
-  vol: number,
-  rate: number = 0.05
-): number {
-  if (timeYears <= 0) return Math.max(strike - spot, 0)
-
-  const d1 = (Math.log(spot / strike) + (rate + 0.5 * vol * vol) * timeYears) / (vol * Math.sqrt(timeYears))
-  const d2 = d1 - vol * Math.sqrt(timeYears)
-
-  return strike * Math.exp(-rate * timeYears) * normalCDF(-d2) - spot * normalCDF(-d1)
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -199,20 +160,6 @@ export function black76Vega(
   return df * forward * normalPDF(d1) * Math.sqrt(timeYears)
 }
 
-// Protocol revenue share taken from every premium (25% of Black-Scholes
-// fair value). The user receives 75% of the BS premium; the remaining 25%
-// is the protocol's edge — paid to FEE_WALLET on every successful deposit.
-//
-// Why 25% (not 15%)?
-//   * BS assumes constant vol; realized vol can spike on any book, so we need
-//     headroom to absorb tail-risk losses on the long-call inventory.
-//   * The vault has no external hedging — every undercharged option is
-//     a real loss if it expires deep ITM.
-//   * 25% leaves the offered APR competitive while keeping the protocol
-//     positive-EV across most realized-vol regimes (verified in /research).
-export const PROTOCOL_FEE_BPS = 2500 // 25.00%
-export const PROTOCOL_FEE = PROTOCOL_FEE_BPS / 10_000
-
 // NOTE: the pricers above take σ as given and apply no smile of their own. The
 // old `iv_eff = iv_base × (1 + SMILE_K × ln(K/S)²)` hack was invented and is
 // gone. A fitted shape now lives in smile.ts — borrowed in standardised
@@ -262,14 +209,6 @@ export function calculateAPR(
   return (premiumUsdc / assetValueUsdc) * (365 / daysToExpiry) * 100
 }
 
-export interface StrikeOption {
-  index: number
-  strike: number
-  premium: number
-  apr: number
-  label: string
-}
-
 // Strike ladders. The rungs are the asset's own `strike.callOtm` /
 // `strike.putOtm`, read off the registry rather than written here: how far an
 // underlying travels in a week is a question about that underlying, and a
@@ -298,36 +237,3 @@ export function putStrikeLabel(mult: number): string {
   return `-${((1 - mult) * 100).toFixed(0)}% OTM`
 }
 
-// Legacy synchronous preview ladders. Kept for non-authoritative previews only
-// (forward defaults to spot, flat σ, no utilization haircut). The live earn UI
-// fetches /api/vault/quote instead so the displayed APR is the paid APR.
-export function generateCallStrikes(
-  spotPrice: number,
-  impliedVol: number = 0.80,
-  daysToExpiry: number = 7,
-  params: StrikeParams = DEFAULT_STRIKE_PARAMS
-): StrikeOption[] {
-  const timeYears = daysToExpiry / 365
-  return strikeRungs('call', params).map((mult, i) => {
-    const strike = roundStrike(spotPrice * mult, spotPrice, params.tickFraction)
-    const premium = black76Call(spotPrice, strike, timeYears, impliedVol)
-    const apr = calculateAPR(premium, spotPrice, daysToExpiry)
-    return { index: i, strike, premium, apr, label: callStrikeLabel(mult) }
-  })
-}
-
-export function generatePutStrikes(
-  spotPrice: number,
-  impliedVol: number = 0.80,
-  daysToExpiry: number = 7,
-  params: StrikeParams = DEFAULT_STRIKE_PARAMS
-): StrikeOption[] {
-  const timeYears = daysToExpiry / 365
-  return strikeRungs('put', params).map((mult, i) => {
-    const strike = roundStrike(spotPrice * mult, spotPrice, params.tickFraction)
-    const premium = black76Put(spotPrice, strike, timeYears, impliedVol)
-    // Cash-secured put: capital at risk is the strike (cash locked), not spot.
-    const apr = calculateAPR(premium, strike, daysToExpiry)
-    return { index: i, strike, premium, apr, label: putStrikeLabel(mult) }
-  })
-}

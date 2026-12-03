@@ -28,11 +28,6 @@ import { getExposure } from './vault-contract'
  * Collateral side: the book's underlying for covered calls, cash for puts.
  */
 
-// Positions whose expiry is more than this many days in the past are treated
-// as abandoned (never claimed back) and dropped from open exposure. Generous
-// enough to cover a normal claim window; tight enough to exclude stale test
-// positions. Override with VAULT_EXPOSURE_GRACE_DAYS.
-const EXPOSURE_GRACE_DAYS = Number(process.env.VAULT_EXPOSURE_GRACE_DAYS ?? 7)
 
 // Each open expiry ("epoch") is its own capacity bucket: the book's own
 // `openExpiries` are open at once, each capped independently (call in the
@@ -218,60 +213,3 @@ export async function expiryUtilizationFor(
   }
 }
 
-export interface OpenExposure {
-  /** Open call collateral still owed back, in the book's own units. */
-  callUnderlying: number
-  /** Open cash-secured-put collateral still owed back / assignable, in LUSD. */
-  putLusd: number
-  /** Grace window (days past expiry) used for this computation. */
-  graceDays: number
-}
-
-/**
- * Sum of collateral across open (unclaimed, not-yet-abandoned) positions.
- * Throws if the DB is unreachable — callers should fail closed (a cap check
- * that can't see real exposure must reject, not wave through).
- */
-export async function computeOpenExposure(
-  asset: UnderlyingAsset
-): Promise<OpenExposure> {
-  await ensureSchema()
-  const pool = getPool()
-  // Compare expiry as a string, not a timestamptz cast: the deposit route
-  // always stores expiryIso via `new Date(...).toISOString()`, so values are
-  // canonical UTC ISO-8601 ("...Z") and sort lexically in time order. This
-  // avoids a single malformed legacy row throwing a cast error and, because
-  // the cap fails closed, blocking every deposit.
-  const cutoffIso = new Date(
-    Date.now() - EXPOSURE_GRACE_DAYS * 86400_000
-  ).toISOString()
-  const res = await pool.query(
-    `select
-       coalesce(sum(case when d.subtype = 'call'
-                         then (d.metadata->>'collateralAmount')::float8 end), 0)::float8 as call_underlying,
-       coalesce(sum(case when d.subtype = 'put'
-                         then (d.metadata->>'collateralAmount')::float8 end), 0)::float8 as put_lusd
-     from transactions d
-     where d.type = 'deposit'
-       and d.subtype in ('call', 'put')
-       and d.underlying = $2
-       and d.tx_hash is not null
-       and d.metadata ? 'collateralAmount'
-       and (
-         not (d.metadata ? 'expiryIso')
-         or (d.metadata->>'expiryIso') > $1
-       )
-       and not exists (
-         select 1 from processed_actions pa
-         where pa.action_type = 'claim'
-           and pa.source_hash = d.tx_hash
-       )`,
-    [cutoffIso, asset.symbol]
-  )
-  const row = res.rows[0] ?? {}
-  return {
-    callUnderlying: Number(row.call_underlying ?? 0),
-    putLusd: Number(row.put_lusd ?? 0),
-    graceDays: EXPOSURE_GRACE_DAYS,
-  }
-}

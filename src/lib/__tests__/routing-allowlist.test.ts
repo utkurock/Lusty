@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest'
 import {
   routes,
   routeFor,
-  routeById,
   allowedAssets,
   isAllowedAsset,
   pathRefusal,
@@ -60,12 +59,6 @@ describe('anything not on the list is not a route', () => {
 
   it('has no route from an asset to itself', () => {
     expect(routeFor(LUSD, LUSD)).toBeNull()
-  })
-
-  it('answers for an id nobody declared without inventing one', () => {
-    expect(routeById('usdc->shib')).toBeNull()
-    expect(routeById('')).toBeNull()
-    expect(routeById('constructor')).toBeNull()
   })
 })
 

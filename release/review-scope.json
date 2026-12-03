@@ -22,7 +22,6 @@
     "src/lib/vault-contract.ts",
     "src/lib/deposit-client.ts",
     "src/lib/open-proof.ts",
-    "src/lib/positions.ts",
     "src/lib/settlement.ts",
     "src/lib/settlement-sweep.ts",
     "src/lib/settlement-scheduler.ts",

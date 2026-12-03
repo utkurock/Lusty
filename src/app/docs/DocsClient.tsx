@@ -839,10 +839,6 @@ max premium               20% of collateral at the oracle price`}
                 <strong>Tailwind CSS</strong>, dark and cream themes.
               </li>
               <li>
-                <strong>lightweight-charts</strong> (TradingView) for research
-                charts.
-              </li>
-              <li>
                 <strong>lucide-react</strong> icons.
               </li>
             </List>

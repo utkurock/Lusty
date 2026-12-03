@@ -276,15 +276,6 @@ export async function getVaultConfig(asset: UnderlyingAsset = XLM): Promise<Vaul
   }
 }
 
-/**
- * Every key the contract will accept a premium from. Read from contract state,
- * so the set being enforced can be compared against the one the operator says
- * is in force — the point of keeping the registry on chain.
- */
-export async function getVaultQuoters(asset: UnderlyingAsset = XLM): Promise<string[]> {
-  return await readVault('quoters', [], asset)
-}
-
 export async function getVaultStats(asset: UnderlyingAsset = XLM): Promise<VaultStats> {
   const s = await readVault('stats', [], asset)
   return {

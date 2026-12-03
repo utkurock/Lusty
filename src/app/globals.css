@@ -123,9 +123,6 @@ html.dark,
      wants 5px, not 8px. */
   --r-inner: calc(var(--r) - 3px);
 
-  --row-h: 56px;    /* data row */
-  --thead-h: 50px;
-  --row-gap: 8px;   /* the gap that makes rows read as separate slabs */
   --nav-h: 64px;
 
   --dur: .2s;
@@ -211,10 +208,6 @@ html, body, .terminal-card, .light-card, .raised-card {
     color: rgb(var(--ink-faint));
   }
 
-  .dashed-row {
-    border-bottom: 1px dashed rgb(var(--line));
-  }
-
   /* Surfaces ----------------------------------------------------------------
      Three classes, one per elevation step. Each carries its own hairline, so a
      component asks for a surface and gets the edge that belongs to it. */
@@ -255,47 +248,6 @@ html, body, .terminal-card, .light-card, .raised-card {
     scale: var(--press-scale);
   }
 
-  /* Data tables --------------------------------------------------------------
-     Rows are separate rounded slabs, not cells in a ruled grid: the table is
-     `separate` with a vertical gap and the outer cells round off. The negative
-     top margin cancels the gap the browser adds above the head. */
-  .data-table {
-    width: 100%;
-    border-collapse: separate;
-    border-spacing: 0 var(--row-gap);
-    margin-top: calc(-1 * var(--row-gap));
-  }
-  .data-table thead th {
-    height: var(--thead-h);
-    background: rgb(var(--surface));
-    font-family: var(--font-mono);
-    font-size: 10px;
-    font-weight: 500;
-    letter-spacing: .08em;
-    text-transform: uppercase;
-    color: rgb(var(--ink-faint));
-    white-space: nowrap;
-    padding: 0 16px;
-    text-align: left;
-  }
-  .data-table tbody td {
-    height: var(--row-h);
-    padding: 0 16px;
-    background: rgb(var(--card));
-    white-space: nowrap;
-    transition: background-color var(--dur) var(--ease-std);
-  }
-  .data-table tbody tr td:first-child {
-    border-top-left-radius: var(--r);
-    border-bottom-left-radius: var(--r);
-  }
-  .data-table tbody tr td:last-child {
-    border-top-right-radius: var(--r);
-    border-bottom-right-radius: var(--r);
-  }
-  .data-table tbody tr:hover td {
-    background: rgb(var(--raised));
-  }
   /* Row-level actions stay out of the way until the row is addressed. */
   .row-actions {
     opacity: 0;
@@ -530,11 +482,6 @@ html, body, .terminal-card, .light-card, .raised-card {
     background: transparent;
     border: 1px solid rgb(var(--line));
     color: rgb(var(--ink-2));
-  }
-  .chip-brand {
-    background: var(--brand);
-    border-color: var(--brand);
-    color: var(--brand-fg);
   }
 
   /* Focus --------------------------------------------------------------------

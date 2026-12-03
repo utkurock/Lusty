@@ -6,7 +6,6 @@ import {
   expiryLabel,
   dynamicAprFactor,
   minDaysToExpiry,
-  openExpiryCount,
   REAL_DISTRIBUTION,
 } from '../expiries'
 import { XLM } from '../assets'
@@ -20,7 +19,7 @@ describe('upcomingExpiryDates', () => {
   it('returns the book s own count of consecutive Fridays at 08:00 UTC', () => {
     const from = new Date('2026-06-08T12:00:00Z') // Monday
     const dates = upcomingExpiryDates(from, P)
-    expect(dates).toHaveLength(openExpiryCount(P))
+    expect(dates).toHaveLength(P.openExpiries)
     for (const d of dates) {
       expect(d.getUTCDay()).toBe(5)
       expect(d.getUTCHours()).toBe(8)
