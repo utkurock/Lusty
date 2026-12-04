@@ -35,6 +35,7 @@
     "src/app/api/vault/authorize",
     "src/app/api/vault/deposit",
     "src/app/api/cron/settle",
+    "src/app/api/admin/unconfirmed-actions",
 
     "scripts/deploy-vault.mjs",
     "scripts/lib/deploy-guard.mjs",

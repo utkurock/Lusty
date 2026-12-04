@@ -44,3 +44,28 @@ export async function submitPayout(
     return { kind: 'unknown', hash: payoutHash, error }
   }
 }
+
+/**
+ * What the ledger says, after the fact, about a payout whose submission was
+ * never confirmed: 'paid' when it is in a ledger and succeeded, 'not_paid' when
+ * Horizon has no such transaction or holds it as failed (a failed transaction
+ * moves nothing but its fee). Throws when Horizon cannot answer, so an outage
+ * is never read as "not paid" and released into a second payout.
+ *
+ * Only final once the payout's time bound has passed: before that, a missing
+ * transaction may still land. Callers wait that out first.
+ */
+export async function payoutOutcome(
+  payoutHash: string,
+  horizonUrl: string,
+): Promise<'paid' | 'not_paid'> {
+  if (!/^[0-9a-f]{64}$/.test(payoutHash)) throw new Error('payout hash must be 64 lowercase hex characters')
+  const res = await fetch(`${horizonUrl}/transactions/${payoutHash}`, {
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (res.status === 404) return 'not_paid'
+  if (!res.ok) throw new Error(`horizon: ${res.status}`)
+  const tx = await res.json()
+  if (tx?.hash !== payoutHash) throw new Error('horizon answered for a different transaction')
+  return tx.successful === true ? 'paid' : 'not_paid'
+}

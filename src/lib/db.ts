@@ -349,6 +349,20 @@ async function createSchema(): Promise<void> {
       where action_type in ('deposit','swap');
     create index if not exists processed_actions_reserved_at_idx
       on processed_actions (reserved_at desc);
+    -- How each row nobody confirmed was resolved (lib/idempotency): a released
+    -- row is deleted, so this is the only record of who decided what, and on
+    -- what basis.
+    create table if not exists action_resolutions (
+      id            bigserial primary key,
+      action_type   text not null,
+      source_hash   text not null,
+      payout_hash   text,
+      reserved_at   timestamptz not null,
+      resolution    text not null check (resolution in ('confirmed','released')),
+      basis         text not null check (basis in ('ledger','admin','reindex')),
+      decided_by    text not null,
+      resolved_at   timestamptz not null default now()
+    );
 
     -- What the quoter has signed (lib/quote-policy). The concentration limits
     -- used to read only indexed deposits, which a writer's own client reports —

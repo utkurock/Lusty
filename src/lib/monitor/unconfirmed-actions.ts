@@ -11,17 +11,17 @@ import type { Alert } from './notify'
  * payout the network did not confirm in time (`holdUnconfirmed` keeps the
  * guard and writes down the payout hash), or a server that stopped between
  * reserving and paying. The caller was told "do not send again"; the guard
- * refuses every retry; and the only record is a row in the admin table that
- * nobody is paged about. Whether that user was paid is decided by one hash,
- * and somebody has to look it up.
+ * refuses every retry; and until someone looks, nothing moves. Whether that
+ * user was paid is decided by one hash: the admin panel's Payouts tab
+ * (POST /api/admin/unconfirmed-actions) looks it up and confirms or releases
+ * the row.
  *
  * Every write here finishes inside a minute — a payout's own timeout is sixty
  * seconds — so a row still reserved past the window has stopped, not slowed.
  *
- * Each row is reported once, when it first crosses the window: nothing in this
- * application resolves a row, so reporting it on every tick would turn one
- * stuck payout into a page every five minutes until someone edits the
- * database. The count of everything still outstanding rides along on each
+ * Each row is reported once, when it first crosses the window: resolving it
+ * takes a person, so reporting it on every tick would turn one stuck payout
+ * into a page every five minutes until they get to it. The count of everything still outstanding rides along on each
  * alert, so an old row is not forgotten either.
  */
 
@@ -67,7 +67,7 @@ export function unconfirmedActionsAlert(
     message:
       `${fresh.length} action(s) have been reserved for more than ${windowMin} minutes without ` +
       `being confirmed or released. ${fresh.map(describe).join('. ')}. ` +
-      `${outstanding} row(s) are unconfirmed in all.`,
+      `${outstanding} row(s) are unconfirmed in all; resolve them in the admin panel's Payouts tab.`,
     fields: [
       { label: 'new', value: String(fresh.length) },
       { label: 'outstanding', value: String(outstanding) },

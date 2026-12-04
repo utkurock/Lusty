@@ -267,3 +267,167 @@ export async function settleSwapFlow(fundingHash: string): Promise<void> {
     console.error('settleSwapFlow failed:', e)
   }
 }
+
+// Resolving a row nobody confirmed.
+// =================================
+// A row reserved and never confirmed refuses every retry, and the monitor pages
+// about it once (monitor/unconfirmed-actions). What decides it differs by kind:
+//
+//   - a swap or bridge payout with its hash written down: the ledger. Paid, the
+//     row is confirmed and its flow settled; not paid, both are released so the
+//     user can send the same funding again. The admin's word is not asked for,
+//     and is refused where it disagrees with the ledger.
+//   - a swap with no payout hash, or a claim: nothing here can look it up, so
+//     the admin says which after checking the distributor's payments.
+//   - a deposit: the position is on chain either way, and the row only blocks
+//     its indexing. Released, the owner's retry indexes it, and the unique
+//     (underlying, positionId) index stops a second row.
+//
+// Every resolution is written to action_resolutions, since a released row is
+// deleted and would otherwise leave no trace of the decision.
+
+/**
+ * How old a row must be before it is resolved. A payout's time bound is sixty
+ * seconds from when it was built, just after the row was reserved, so by now a
+ * payout Horizon does not have can no longer land.
+ */
+export const RESOLVE_AFTER_MIN = 5
+
+export type PayoutDecision = 'paid' | 'not_paid'
+
+export type ResolveResult =
+  | { ok: true; resolution: 'confirmed' | 'released'; basis: 'ledger' | 'admin' | 'reindex' }
+  | { ok: false; code: 'not_found' | 'too_recent' | 'decision_required' | 'changed' }
+  | { ok: false; code: 'decision_conflicts'; ledger: PayoutDecision }
+
+export interface UnconfirmedRow {
+  actionType: ActionType
+  sourceHash: string
+  payoutHash: string | null
+  reservedAt: string
+  resolvable: boolean
+}
+
+/** Every row reserved and not confirmed, oldest first. */
+export async function listUnconfirmed(): Promise<UnconfirmedRow[]> {
+  await ensureSchema()
+  const { rows } = await getPool().query(
+    `select action_type, source_hash, payout_hash, reserved_at,
+            reserved_at < now() - make_interval(mins => $1) as resolvable
+       from processed_actions
+      where confirmed_at is null
+      order by reserved_at`,
+    [RESOLVE_AFTER_MIN]
+  )
+  return rows.map((r: any) => ({
+    actionType: r.action_type,
+    sourceHash: r.source_hash,
+    payoutHash: r.payout_hash ?? null,
+    reservedAt: new Date(r.reserved_at).toISOString(),
+    resolvable: r.resolvable === true,
+  }))
+}
+
+export async function resolveUnconfirmed(input: {
+  actionType: ActionType
+  sourceHash: string
+  decidedBy: string
+  decision?: PayoutDecision
+  /** The ledger's answer for a payout hash; throws when it cannot give one. */
+  lookup: (payoutHash: string) => Promise<PayoutDecision>
+}): Promise<ResolveResult> {
+  await ensureSchema()
+  const pool = getPool()
+  const { rows } = await pool.query(
+    `select payout_hash,
+            reserved_at < now() - make_interval(mins => $3) as resolvable
+       from processed_actions
+      where action_type = $1 and source_hash = $2 and confirmed_at is null`,
+    [input.actionType, input.sourceHash, RESOLVE_AFTER_MIN]
+  )
+  if (rows.length === 0) return { ok: false, code: 'not_found' }
+  if (rows[0].resolvable !== true) return { ok: false, code: 'too_recent' }
+  const payoutHash: string | null = rows[0].payout_hash ?? null
+
+  let paid: boolean
+  let basis: 'ledger' | 'admin' | 'reindex'
+  if (input.actionType === 'deposit') {
+    paid = false
+    basis = 'reindex'
+  } else if (input.actionType === 'swap' && payoutHash) {
+    // Outside the transaction: a network call must not hold the row's lock.
+    const ledger = await input.lookup(payoutHash)
+    if (input.decision && input.decision !== ledger) {
+      return { ok: false, code: 'decision_conflicts', ledger }
+    }
+    paid = ledger === 'paid'
+    basis = 'ledger'
+  } else {
+    if (!input.decision) return { ok: false, code: 'decision_required' }
+    paid = input.decision === 'paid'
+    basis = 'admin'
+  }
+
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    // The row as it was decided on: still unconfirmed, same payout hash. A
+    // payout route that confirmed it meanwhile wins.
+    const locked = await client.query(
+      `select payout_hash, reserved_at from processed_actions
+        where action_type = $1 and source_hash = $2 and confirmed_at is null
+        for update`,
+      [input.actionType, input.sourceHash]
+    )
+    if (locked.rows.length === 0 || (locked.rows[0].payout_hash ?? null) !== payoutHash) {
+      await client.query('rollback')
+      return { ok: false, code: 'changed' }
+    }
+    if (paid) {
+      await client.query(
+        `update processed_actions set confirmed_at = now()
+          where action_type = $1 and source_hash = $2`,
+        [input.actionType, input.sourceHash]
+      )
+      if (input.actionType === 'swap') {
+        await client.query(
+          `update swap_flows set status = 'settled' where funding_hash = $1 and status = 'pending'`,
+          [input.sourceHash]
+        )
+      }
+    } else {
+      await client.query(
+        `delete from processed_actions where action_type = $1 and source_hash = $2`,
+        [input.actionType, input.sourceHash]
+      )
+      if (input.actionType === 'swap') {
+        await client.query(
+          `delete from swap_flows where funding_hash = $1 and status = 'pending'`,
+          [input.sourceHash]
+        )
+      }
+    }
+    const resolution = paid ? 'confirmed' : 'released'
+    await client.query(
+      `insert into action_resolutions
+         (action_type, source_hash, payout_hash, reserved_at, resolution, basis, decided_by)
+       values ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        input.actionType,
+        input.sourceHash,
+        payoutHash,
+        locked.rows[0].reserved_at,
+        resolution,
+        basis,
+        input.decidedBy,
+      ]
+    )
+    await client.query('commit')
+    return { ok: true, resolution, basis }
+  } catch (e) {
+    await client.query('rollback').catch(() => {})
+    throw e
+  } finally {
+    client.release()
+  }
+}

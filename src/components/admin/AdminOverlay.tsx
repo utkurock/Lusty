@@ -16,11 +16,21 @@ import {
   MessageSquare,
   Star,
   ShieldAlert,
+  Hourglass,
 } from 'lucide-react'
 import { ATTACK_CLASSES, SEVERITY_LABEL, reportRef, type ReportSeverity } from '@/lib/adversarial'
 import { explorerTxUrl } from '@/lib/stellar'
 
-type Tab = 'overview' | 'users' | 'transactions' | 'analytics' | 'feedback' | 'reports'
+type Tab = 'overview' | 'users' | 'transactions' | 'analytics' | 'feedback' | 'reports' | 'payouts'
+
+// An idempotency row reserved and never confirmed (lib/idempotency).
+interface UnconfirmedRow {
+  actionType: 'deposit' | 'claim' | 'swap'
+  sourceHash: string
+  payoutHash: string | null
+  reservedAt: string
+  resolvable: boolean
+}
 
 interface Stats {
   totalUsers: number
@@ -138,6 +148,8 @@ export function AdminOverlay() {
   const [reportsUrgent, setReportsUrgent] = useState(0)
   const [reportsPage, setReportsPage] = useState(0)
   const [expandedReport, setExpandedReport] = useState<number | null>(null)
+  const [unconfirmed, setUnconfirmed] = useState<UnconfirmedRow[]>([])
+  const [resolveNote, setResolveNote] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const authInProgress = useRef(false)
 
@@ -325,6 +337,54 @@ export function AdminOverlay() {
     [sessionToken]
   )
 
+  // Rows whose payout outcome nobody confirmed
+  const fetchUnconfirmed = useCallback(() => {
+    if (!sessionToken) return
+    setLoading(true)
+    fetch('/api/admin/unconfirmed-actions', { headers: adminHeaders })
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.ok) setUnconfirmed(data.rows)
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false))
+  }, [sessionToken])
+
+  // A payout with its hash is decided by the ledger; `decision` is only sent
+  // where there is nothing to look up, and only after the admin says which.
+  const resolveRow = useCallback(
+    async (row: UnconfirmedRow, decision?: 'paid' | 'not_paid') => {
+      if (!sessionToken) return
+      const what =
+        decision === 'paid'
+          ? 'Mark this as paid? The guard stays and the user cannot be paid again.'
+          : decision === 'not_paid'
+            ? 'Mark this as NOT paid? The guard is released and the user can send the same funding again.'
+            : row.actionType === 'deposit'
+              ? 'Release this deposit so its owner can index it again?'
+              : 'Look this payout up on the ledger and resolve it by what it says?'
+      if (!window.confirm(what)) return
+      setResolveNote(null)
+      try {
+        const res = await fetch('/api/admin/unconfirmed-actions', {
+          method: 'POST',
+          headers: { ...adminHeaders, 'content-type': 'application/json' },
+          body: JSON.stringify({ actionType: row.actionType, sourceHash: row.sourceHash, decision }),
+        })
+        const data = await res.json().catch(() => null)
+        setResolveNote(
+          data?.ok
+            ? `${row.sourceHash.slice(0, 16)}… ${data.resolution} (${data.basis})`
+            : `${row.sourceHash.slice(0, 16)}… ${data?.error ?? `failed (${res.status})`}${data?.ledger ? `; ledger says ${data.ledger}` : ''}`,
+        )
+      } catch {
+        setResolveNote('request failed')
+      }
+      fetchUnconfirmed()
+    },
+    [sessionToken, fetchUnconfirmed],
+  )
+
   // Refresh stats when panel opens
   useEffect(() => {
     if (open && sessionToken && tab === 'overview') {
@@ -356,6 +416,10 @@ export function AdminOverlay() {
   useEffect(() => {
     if (open && tab === 'reports') fetchReports(reportsPage)
   }, [open, tab, reportsPage, fetchReports])
+
+  useEffect(() => {
+    if (open && tab === 'payouts') fetchUnconfirmed()
+  }, [open, tab, fetchUnconfirmed])
 
   // Close on Escape
   useEffect(() => {
@@ -418,6 +482,7 @@ export function AdminOverlay() {
                   { key: 'transactions' as Tab, label: 'Transactions', icon: ArrowRightLeft },
                   { key: 'feedback' as Tab, label: 'Feedback', icon: MessageSquare },
                   { key: 'reports' as Tab, label: 'Reports', icon: ShieldAlert },
+                  { key: 'payouts' as Tab, label: 'Payouts', icon: Hourglass },
                 ]).map(({ key, label, icon: Icon }) => (
                   <button
                     key={key}
@@ -888,6 +953,104 @@ export function AdminOverlay() {
                       </div>
                     )}
                     <Pagination page={reportsPage} setPage={setReportsPage} total={reportsTotal} pageSize={PAGE_SIZE} />
+                  </div>
+                </div>
+              )}
+
+              {/* Payouts — idempotency rows reserved and never confirmed */}
+              {tab === 'payouts' && (
+                <div className="space-y-4">
+                  <p className="font-mono text-caption text-ink-2">
+                    Reserved and never confirmed. A payout with a hash is resolved by the ledger. Without one,
+                    check the distributor&apos;s payments on the explorer and say which.
+                  </p>
+                  {resolveNote && (
+                    <div className="light-card rounded-sm px-5 py-3 font-mono text-caption text-ink break-words">
+                      {resolveNote}
+                    </div>
+                  )}
+                  <div className="light-card rounded-sm">
+                    {loading && (
+                      <div className="px-5 py-10 flex justify-center">
+                        <Loader2 size={20} className="animate-spin text-ink-2" />
+                      </div>
+                    )}
+                    {!loading && unconfirmed.map((r) => {
+                      const ledgerDecides = r.actionType === 'swap' && r.payoutHash
+                      const adminDecides = !ledgerDecides && r.actionType !== 'deposit'
+                      return (
+                        <div key={`${r.actionType}:${r.sourceHash}`} className="light-card px-5 py-4 space-y-2">
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="label px-1.5 py-0.5 rounded-sm bg-ink-2/15">{r.actionType}</span>
+                              {r.actionType === 'swap' ? (
+                                <a
+                                  href={explorerTxUrl(r.sourceHash)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="font-mono text-caption text-ink underline truncate"
+                                >
+                                  {r.sourceHash.slice(0, 16)}…
+                                </a>
+                              ) : (
+                                <span className="font-mono text-caption text-ink truncate">{r.sourceHash}</span>
+                              )}
+                            </div>
+                            <span className="font-mono text-tiny text-ink-2 shrink-0">
+                              {new Date(r.reservedAt).toLocaleString()}
+                            </span>
+                          </div>
+                          <div className="font-mono text-tiny text-ink-2">
+                            {r.payoutHash ? (
+                              <>
+                                payout{' '}
+                                <a href={explorerTxUrl(r.payoutHash)} target="_blank" rel="noreferrer" className="underline">
+                                  {r.payoutHash.slice(0, 16)}…
+                                </a>
+                              </>
+                            ) : r.actionType === 'swap' ? (
+                              'no payout hash recorded'
+                            ) : (
+                              'indexing stopped midway'
+                            )}
+                          </div>
+                          {!r.resolvable ? (
+                            <div className="font-mono text-tiny text-ink-2">Too recent: the payout may still land.</div>
+                          ) : (
+                            <div className="flex flex-wrap gap-2 font-mono text-caption">
+                              {adminDecides ? (
+                                <>
+                                  <button
+                                    onClick={() => resolveRow(r, 'paid')}
+                                    className="press px-3 py-1.5 rounded-sm border border-line hover:bg-raised"
+                                  >
+                                    Was paid
+                                  </button>
+                                  <button
+                                    onClick={() => resolveRow(r, 'not_paid')}
+                                    className="press px-3 py-1.5 rounded-sm border border-line hover:bg-raised"
+                                  >
+                                    Was not paid
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  onClick={() => resolveRow(r)}
+                                  className="press px-3 py-1.5 rounded-sm border border-line hover:bg-raised"
+                                >
+                                  {ledgerDecides ? 'Resolve from ledger' : 'Release for re-index'}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                    {!loading && unconfirmed.length === 0 && (
+                      <div className="px-5 py-10 text-center font-mono text-caption text-ink-2">
+                        Nothing unconfirmed
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

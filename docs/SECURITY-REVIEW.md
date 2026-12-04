@@ -67,7 +67,7 @@ not have to guess where "signed-quote verification" lives.
 | Pause read | `src/lib/vault-contract.ts` (`getVaultPaused`), refused at quote and authorize |
 | Deposit indexing and position proof | `src/lib/deposit-client.ts`, `src/lib/open-proof.ts`, `src/app/api/vault/deposit` |
 | Settlement runner | `src/lib/settlement.ts`, `src/lib/settlement-sweep.ts`, `src/lib/settlement-scheduler.ts`, `src/app/api/cron/settle` |
-| Payouts | `src/lib/payout-submit.ts` |
+| Payouts | `src/lib/payout-submit.ts`; resolving a payout whose outcome is unknown, `resolveUnconfirmed` in `src/lib/idempotency.ts` and `src/app/api/admin/unconfirmed-actions` (the ledger decides where there is a payout hash; the admin's word only where there is none, and every resolution is logged) |
 | Liquidity-routing boundaries | `src/lib/routing/*`, [`LIQUIDITY-ROUTING.md`](./LIQUIDITY-ROUTING.md) |
 | Asset declarations and their validation | `src/lib/assets/*` (public-network cash must be Circle's USDC; no asset this repository issues) |
 | Network resolution | `src/lib/network.mjs`, `src/lib/stellar.ts`, `scripts/lib/network.mjs` — one variable, no testnet fallback on the public network |
