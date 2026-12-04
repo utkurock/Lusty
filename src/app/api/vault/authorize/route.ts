@@ -7,6 +7,7 @@ import { readJsonCapped, BodyTooLargeError } from '@/lib/request-body'
 import { isValidStellarAddress } from '@/lib/utils'
 import { credentialAddress, describeMismatch } from '@/lib/vault-auth'
 import { quoteOptionLive } from '@/lib/pricing-server'
+import { strikeOnLadder } from '@/lib/pricing'
 import { getSpot } from '@/lib/spot'
 import { pricingInputsFor } from '@/lib/quote-inputs'
 import { isScheduledExpiry, minDaysToExpiry } from '@/lib/expiries'
@@ -313,6 +314,15 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: 'price feed unavailable — please retry', code: 'price_feed_unavailable' },
         { status: 503 },
+      )
+    }
+
+    // A strike the book does not offer is not signed: an off-ladder strike
+    // quotes a zero premium and can reserve the whole pool (lib/pricing).
+    if (!strikeOnLadder(body.side, body.strikePrice, spot, asset.strike)) {
+      return NextResponse.json(
+        { error: 'that strike is not on the offered ladder — refresh the quote', code: 'strike_off_ladder' },
+        { status: 400 },
       )
     }
 

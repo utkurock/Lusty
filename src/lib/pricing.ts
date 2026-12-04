@@ -230,6 +230,39 @@ export function nearestRung(side: 'call' | 'put', params: StrikeParams): number 
   return strikeRungs(side, params)[0]
 }
 
+// How far spot may move between the ladder a writer was shown and the
+// co-signature, as a fraction of the ladder's end rungs. A quote is a few
+// minutes old at most; 5% covers that on every book with room to spare.
+const LADDER_BAND_SLACK = 0.05
+
+/**
+ * Whether a strike lies on the asset's offered ladder, give or take spot
+ * moving since it was shown: between the nearest and the farthest rung, each
+ * widened by LADDER_BAND_SLACK.
+ *
+ * SECURITY: the vault reserves `amount × strike` of cash for a call and
+ * `amount ÷ strike` of underlying for a put, and bounds neither, while every
+ * cap it does enforce counts collateral. A dust call at an absurd strike, or a
+ * dust put at a tiny one, quotes a premium of zero and would otherwise be
+ * co-signed, reserving the whole free pool until expiry and refusing every
+ * premium-paying open and the admin's withdrawal meanwhile. The quoter's
+ * signature is the only gate in front of the contract, so this is where the
+ * strike is bounded.
+ */
+export function strikeOnLadder(
+  side: 'call' | 'put',
+  strike: number,
+  spot: number,
+  params: StrikeParams,
+): boolean {
+  if (!(strike > 0) || !(spot > 0)) return false
+  const rungs = strikeRungs(side, params)
+  const lo = Math.min(...rungs) * (1 - LADDER_BAND_SLACK)
+  const hi = Math.max(...rungs) * (1 + LADDER_BAND_SLACK)
+  const ratio = strike / spot
+  return ratio >= lo && ratio <= hi
+}
+
 export function callStrikeLabel(mult: number): string {
   return `+${((mult - 1) * 100).toFixed(0)}% OTM`
 }

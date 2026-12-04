@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   normalCDF,
+  strikeOnLadder,
   normalPDF,
   black76Call,
   black76Put,
@@ -273,5 +274,33 @@ describe('strike ladders', () => {
   it('labels render the OTM distance', () => {
     expect(callStrikeLabel(1.06)).toBe('+6% OTM')
     expect(putStrikeLabel(0.94)).toBe('-6% OTM')
+  })
+})
+
+describe('strikeOnLadder', () => {
+  const ladder = { callOtm: [1.02, 1.06, 1.12, 1.2], putOtm: [0.98, 0.94, 0.88, 0.8], tickFraction: 0.01 }
+
+  it('accepts every rung, and each rung after spot moves up to 5%', () => {
+    for (const m of ladder.callOtm) {
+      expect(strikeOnLadder('call', 100 * m, 100, ladder)).toBe(true)
+      expect(strikeOnLadder('call', 100 * m, 100 * 1.045, ladder)).toBe(true)
+      expect(strikeOnLadder('call', 100 * m, 100 * 0.955, ladder)).toBe(true)
+    }
+    for (const m of ladder.putOtm) {
+      expect(strikeOnLadder('put', 100 * m, 100, ladder)).toBe(true)
+    }
+  })
+
+  it('refuses strikes far off the ladder on either leg', () => {
+    expect(strikeOnLadder('call', 999, 0.2, ladder)).toBe(false)
+    expect(strikeOnLadder('call', 50, 100, ladder)).toBe(false)
+    expect(strikeOnLadder('put', 0.0001, 0.2, ladder)).toBe(false)
+    expect(strikeOnLadder('put', 150, 100, ladder)).toBe(false)
+  })
+
+  it('refuses a non-positive strike or spot', () => {
+    expect(strikeOnLadder('call', 0, 100, ladder)).toBe(false)
+    expect(strikeOnLadder('call', 102, 0, ladder)).toBe(false)
+    expect(strikeOnLadder('call', NaN, 100, ladder)).toBe(false)
   })
 })

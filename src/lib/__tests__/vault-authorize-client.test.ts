@@ -174,3 +174,27 @@ describe('a signature lasts one wallet prompt, and its reservation outlasts it',
     expect(validUntil - before).toBeLessThan(8 * 60_000)
   })
 })
+
+describe('a strike the book does not offer is not co-signed', () => {
+  // A dust call at an absurd strike quotes a zero premium, and the vault would
+  // reserve amount × strike of cash for it: one such position held the whole
+  // free pool until expiry. Spot is 0.25 here.
+  it('refuses a call whose strike is far above the ladder', async () => {
+    const res = await request('203.0.113.50', quote({ collateralAmount: 1, strikePrice: 5000 }))
+    expect(res.status).toBe(400)
+    expect((await res.json()).code).toBe('strike_off_ladder')
+    expect(inserts).toHaveLength(0)
+  })
+
+  it('refuses a put whose strike is far below the ladder, the mirror image on the underlying pool', async () => {
+    const res = await request('203.0.113.51', quote({ side: 'put', collateralAmount: 1, strikePrice: 0.0001 }))
+    expect(res.status).toBe(400)
+    expect((await res.json()).code).toBe('strike_off_ladder')
+  })
+
+  it('still signs the farthest rung after spot has moved a little', async () => {
+    // 0.3 / 0.25 = 1.2, the farthest call rung.
+    const res = await request('203.0.113.52', quote({ authEntries: [quoterEntry()] }))
+    expect(res.status).toBe(200)
+  })
+})
