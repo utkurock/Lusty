@@ -196,10 +196,19 @@ prefix.
 | --- | --- |
 | `VAULT_QUOTER_SECRET` | Signs premiums. Never leaves the server; the client receives a signed authorization entry, never the key |
 | `SETTLE_RUNNER_SECRET` | Signs settlement transactions. Unprivileged, but still a funded account |
-| `LUSD_DISTRIBUTOR_SECRET`, `LUSD_ISSUER_SECRET` | Testnet token operations |
+| `LUSD_DISTRIBUTOR_SECRET`, `LBTC_DISTRIBUTOR_SECRET` | The testnet faucet and swap desk's payouts |
 | `CRON_SECRET` | Authorizes `/api/cron/*`. Unset means those endpoints fail closed with 403, which is the safe default rather than an outage to work around |
 | `DATABASE_URL` | Full connection string, including credentials |
 | `ADMIN_WALLETS` | Addresses allowed into the admin panel. Not a key, an allowlist |
+| `GEMINI_API_KEY`, `RESEND_API_KEY`, `MONITOR_SLACK_WEBHOOK_URL` | The desk note, alert e-mail and alert Slack channel |
+
+The issuer keys (`LUSD_ISSUER_SECRET`, `LBTC_ISSUER_SECRET`), `VAULT_DEPLOY_SECRET`
+and `BACKUP_SETTLE_SECRET` belong on an operator machine, not in the deployment:
+nothing on the server reads them, and an issuer key there would let whoever
+compromises the server mint without limit. `src/lib/env-guard.ts` enforces this
+and the `NEXT_PUBLIC_` rule above. On the public network the server refuses to
+start if one of those keys is set or a `NEXT_PUBLIC_` variable holds something
+shaped like a secret; on testnet the monitor pages until it is removed.
 
 The admin key is not in this list and must never be. No request path calls
 `set_limits`, `add_quoter` or `remove_quoter`; the key is used from an

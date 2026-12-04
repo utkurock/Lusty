@@ -21,6 +21,7 @@ import { checkAbnormalActivity } from './abnormal-activity'
 import { checkReleaseDrift } from './release-drift'
 import { checkUnconfirmedActions } from './unconfirmed-actions'
 import { checkLapsedReservations } from './lapsed-reservations'
+import { checkEnvExposure } from '@/lib/env-guard'
 import { checkRoleAccounts } from './role-accounts'
 import { checkFeeAccounts } from './fee-accounts'
 import { checkStorageTtl } from './storage-ttl'
@@ -407,6 +408,9 @@ export async function runMonitorChecks(): Promise<Alert[]> {
     checkUnconfirmedActions(),
     // Signatures the chain could not resolve, still holding allowance.
     checkLapsedReservations(),
+    // Keys the deployment's environment must not hold, and secrets behind
+    // NEXT_PUBLIC_. Repeats every tick until the variable is gone.
+    Promise.resolve(checkEnvExposure()),
   ])
   return settled.filter((a): a is Alert => a !== null)
 }

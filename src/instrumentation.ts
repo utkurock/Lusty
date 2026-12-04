@@ -10,6 +10,12 @@ export async function register() {
   // worth keeping alive.
   if (process.env.NEXT_RUNTIME !== 'nodejs') return
 
+  // Before anything signs: a deployment holding an issuer or deploy key, or a
+  // secret behind NEXT_PUBLIC_, does not start on the public network.
+  const { assertEnvExposure } = await import('@/lib/env-guard')
+  const { NETWORK } = await import('@/lib/stellar')
+  assertEnvExposure(process.env, NETWORK.name === 'public')
+
   const { startSettlementScheduler } = await import('@/lib/settlement-scheduler')
   startSettlementScheduler()
 }
