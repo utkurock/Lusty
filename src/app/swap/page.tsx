@@ -148,18 +148,27 @@ export default function SwapPage() {
 
       // 2. Ask the server to verify and send back the destination asset
       setStatus('Confirming swap…')
-      const swapRes = await fetch('/api/swap', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          address,
-          txHash: payHash,
-          direction,
-          sourceAmount: parsed,
-          expectedDestAmount: parseFloat(quote.destAmount),
-        }),
-      })
-      const swapData = await swapRes.json()
+      const claim = (expectedDestAmount: number) =>
+        fetch('/api/swap', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ address, txHash: payHash, direction, sourceAmount: parsed, expectedDestAmount }),
+        })
+      let swapRes = await claim(parseFloat(quote.destAmount))
+      let swapData = await swapRes.json()
+      // The rate moved below what was shown. The payment is already in, so the
+      // same funding is claimed again at the new amount once the writer agrees;
+      // nothing was reserved by the refusal.
+      if (swapRes.status === 409 && swapData.code === 'quote_moved' && typeof swapData.destAmount === 'number') {
+        const accept = window.confirm(
+          `The rate moved: you would receive ${swapData.destAmount.toFixed(4)} ${toAsset} instead of ` +
+            `${parseFloat(quote.destAmount).toFixed(4)}. Accept the new amount?`,
+        )
+        if (accept) {
+          swapRes = await claim(swapData.destAmount)
+          swapData = await swapRes.json()
+        }
+      }
       if (!swapRes.ok) {
         // The server puts the label in `error` and the reason in `detail`.
         // Showing only the label turned every failure into the same four

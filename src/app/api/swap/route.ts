@@ -42,6 +42,8 @@ import { testnetOnly } from '@/lib/testnet-only'
 const DISTRIBUTOR_SECRET = process.env.LUSD_DISTRIBUTOR_SECRET ?? ''
 const FEE_WALLET = process.env.FEE_WALLET ?? ''
 const SPREAD = 0.001 // 0.1% spread
+// How far below the quote a claim may still pay out before it is refused.
+const CLAIM_SLIPPAGE = 0.01
 
 const num = (raw: string | undefined, fallback: number) => {
   const n = Number(raw)
@@ -257,11 +259,14 @@ export async function POST(req: Request) {
     }
     bodyHashForLog = txHash
 
-    // Rate limit: 10 swaps per address per hour
-    const rl = await durableRateLimit(`swap:${body.address}`, 3600_000, 10)
-    if (!rl.ok) {
+    // Per client before anything is looked up. The per-address budget is
+    // charged only once the funding proves the address signed it: charged on
+    // the body's say-so, anyone could spend a stranger's claims until their
+    // fifteen-minute funding window closed.
+    const ipRl = await durableRateLimit(`swap:ip:${getClientIp(req) ?? 'anon'}`, 3600_000, 30)
+    if (!ipRl.ok) {
       return NextResponse.json(
-        { error: `rate limited — retry after ${rl.retryAfter}s` },
+        { error: `rate limited — retry after ${ipRl.retryAfter}s` },
         { status: 429 }
       )
     }
@@ -315,6 +320,15 @@ export async function POST(req: Request) {
     // Sized from the ledger's number, never from the caller's.
     const paidAmount = proof.paidAmount
 
+    // 10 claims per proven address per hour.
+    const rl = await durableRateLimit(`swap:${body.address}`, 3600_000, 10)
+    if (!rl.ok) {
+      return NextResponse.json(
+        { error: `rate limited — retry after ${rl.retryAfter}s` },
+        { status: 429 }
+      )
+    }
+
     // Price at whichever of the funding-time and the claim-time rate is worse
     // for the caller. Priced at claim time alone, the fifteen minutes a payment
     // may wait were a free option: pay, watch the feed, claim once it moved
@@ -336,9 +350,23 @@ export async function POST(req: Request) {
         : Math.max(fundingSpot, liveSpot)
     const grossDest =
       body.direction === 'xlm_to_lusd' ? paidAmount * spot : paidAmount / spot
-    // Never more than the caller was shown. A price that moved their way since
-    // the quote is not theirs to collect.
-    const destAmount = Math.min(grossDest * (1 - SPREAD), body.expectedDestAmount)
+    // Paid at the computed amount. The caller's number is only a floor: below
+    // it the claim is refused before anything is reserved, so the funding stays
+    // claimable at a fresh quote. It used to be a cap, and the caller is only
+    // proven to be someone who can read the ledger — any observer of a funding
+    // payment could redeem it for less than it was worth. The worse-of pricing
+    // above already takes away any upside from waiting.
+    const destAmount = grossDest * (1 - SPREAD)
+    if (destAmount < body.expectedDestAmount * (1 - CLAIM_SLIPPAGE)) {
+      return NextResponse.json(
+        {
+          error: `the payout moved to ${destAmount.toFixed(7)}, below the ${body.expectedDestAmount} you were shown — refresh the quote and claim again`,
+          code: 'quote_moved',
+          destAmount,
+        },
+        { status: 409 }
+      )
+    }
     // The fee is the spread on what is actually paid out. Taken from the
     // uncapped gross, a capped payout sent the fee wallet a cut of an amount
     // nobody received.

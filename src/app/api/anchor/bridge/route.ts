@@ -196,11 +196,12 @@ export async function POST(req: Request) {
     const missing = configured()
     if (missing) return NextResponse.json({ error: missing }, { status: 500 })
 
-    // Ten crossings an hour per address, the same allowance the swap route gives.
-    const rl = await durableRateLimit(`anchor-bridge:${body.address}`, 3600_000, 10)
-    if (!rl.ok) {
+    // Per client before anything is looked up; the per-address allowance is
+    // charged below, once the funding proves the address signed it.
+    const ipRl = await durableRateLimit(`anchor-bridge:ip:${getClientIp(req) ?? 'anon'}`, 3600_000, 30)
+    if (!ipRl.ok) {
       return NextResponse.json(
-        { error: `rate limited — retry after ${rl.retryAfter}s` },
+        { error: `rate limited — retry after ${ipRl.retryAfter}s` },
         { status: 429 }
       )
     }
@@ -227,6 +228,15 @@ export async function POST(req: Request) {
 
     // One for one, sized from the ledger's number and never from the caller's.
     const paidAmount = proof.paidAmount
+
+    // Ten crossings an hour per proven address, the same allowance the swap route gives.
+    const rl = await durableRateLimit(`anchor-bridge:${body.address}`, 3600_000, 10)
+    if (!rl.ok) {
+      return NextResponse.json(
+        { error: `rate limited — retry after ${rl.retryAfter}s` },
+        { status: 429 }
+      )
+    }
     const { receives } = legsOf(body.direction)
     const payoutAsset = assetFor(receives)
 

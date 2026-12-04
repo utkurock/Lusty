@@ -106,7 +106,7 @@ beforeEach(() => {
   distributorHolds('100000')
 })
 
-const claim = (txHash: string, direction: 'xlm_to_lusd' | 'lusd_to_xlm', sourceAmount: number, expectedDestAmount = 1e15) =>
+const claim = (txHash: string, direction: 'xlm_to_lusd' | 'lusd_to_xlm', sourceAmount: number, expectedDestAmount = 1e-7) =>
   swap.POST(
     new Request('http://t/api/swap', {
       method: 'POST',
@@ -155,17 +155,31 @@ describe('the price a swap pays at', () => {
     expect(paid().payout.amount).toBe('49.9500000')
   })
 
-  it('still caps at what the caller was shown', async () => {
-    await claim(fund('XLM', 500), 'xlm_to_lusd', 500, 49)
-    expect(paid().payout.amount).toBe('49.0000000')
+  // The caller's number used to cap the payout, and the caller is only
+  // proven to be someone who can read the ledger: anyone could redeem a
+  // stranger's funding for a fraction of it.
+  it('pays the computed amount, not a lower figure the caller names', async () => {
+    await claim(fund('XLM', 500), 'xlm_to_lusd', 500, 1)
+    expect(paid().payout.amount).toBe('49.9500000')
+    expect(paid().fee.destination).toBe(FEE)
+    expect(paid().fee.amount).toBe((49.95 * 0.001 / 0.999).toFixed(7))
   })
 
-  it('takes the fee on what was paid, not on the uncapped gross', async () => {
-    await claim(fund('XLM', 500), 'xlm_to_lusd', 500, 40)
-    expect(paid().payout.amount).toBe('40.0000000')
-    expect(paid().fee.destination).toBe(FEE)
-    // 40 is the net of a 40.04004 gross; the fee is that gross's spread.
-    expect(paid().fee.amount).toBe((40 * 0.001 / 0.999).toFixed(7))
+  it('refuses, before reserving anything, a payout that fell below the quote, so the funding stays claimable', async () => {
+    const h = fund('XLM', 500)
+    const res = await claim(h, 'xlm_to_lusd', 500, 60)
+    expect(res.status).toBe(409)
+    expect((await res.json()).code).toBe('quote_moved')
+    expect(db.actions).toEqual([])
+    expect(horizon.submitted).toEqual([])
+    // And the same funding pays at an honest floor afterwards.
+    expect((await claim(h, 'xlm_to_lusd', 500, 49.95)).status).toBe(200)
+  })
+
+  it('charges the per-address claim budget only after the funding is proven', async () => {
+    await claim('f'.repeat(64), 'xlm_to_lusd', 500)
+    expect(durableRateLimit.mock.calls.map((c) => c[0])).not.toContain(`swap:${PAYER}`)
+    expect(durableRateLimit.mock.calls.map((c) => c[0])).toContainEqual(expect.stringMatching(/^swap:ip:/))
   })
 })
 
