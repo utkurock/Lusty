@@ -26,7 +26,7 @@ vi.spyOn(Horizon.Server.prototype, 'loadAccount').mockImplementation(async () =>
   if (horizon.answer === 'missing') {
     throw Object.assign(new Error('Not Found'), { response: { status: 404 } })
   }
-  return { balances: [{ asset_code: 'LBTC', asset_issuer: LBTC_ISSUER }] } as any
+  return { balances: [{ asset_code: 'LBTC', asset_issuer: LBTC_ISSUER, balance: '1000000' }] } as any
 })
 
 vi.mock('@/lib/db', async (importOriginal) => ({

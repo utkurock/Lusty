@@ -75,12 +75,30 @@ describe('what was signed counts, reported or not', () => {
   it('counts signatures across wallets against the strike inventory', async () => {
     answer = (sql) =>
       sql.includes('user_notional')
-        ? { rows: [{ user_notional: 0, epoch_call: 0, epoch_put: 0, strike_notional: 4990 }] }
+        ? { rows: [{ user_notional: 0, epoch_call: 0, epoch_put: 0, strike_opened: 4990, strike_pending: 0 }] }
         : { rows: [] }
 
     await expect(assertQuoteAllowed(input())).rejects.toMatchObject({
       code: 'strike_limit_exceeded',
     })
+  })
+
+  it('lets reservations nobody opened hold only part of a strike, so signatures alone cannot close it', async () => {
+    // Pending rows worth the whole cap: anonymous co-signatures for addresses
+    // that never open. Only PENDING_STRIKE_SHARE of the cap counts.
+    answer = (sql) =>
+      sql.includes('user_notional')
+        ? { rows: [{ user_notional: 0, epoch_call: 0, epoch_put: 0, strike_opened: 0, strike_pending: 1_000_000 }] }
+        : { rows: [] }
+    await expect(assertQuoteAllowed(input())).resolves.toBeUndefined()
+  })
+
+  it('still counts pending reservations up to their share', async () => {
+    answer = (sql) =>
+      sql.includes('user_notional')
+        ? { rows: [{ user_notional: 0, epoch_call: 0, epoch_put: 0, strike_opened: 2500, strike_pending: 1_000_000 }] }
+        : { rows: [] }
+    await expect(assertQuoteAllowed(input())).rejects.toMatchObject({ code: 'strike_limit_exceeded' })
   })
 
   it('passes with nothing signed and nothing deposited', async () => {

@@ -121,6 +121,29 @@ export async function hasTrustline(
   )
 }
 
+/**
+ * How much of `asset` the account holds, 0 when it holds none or does not
+ * exist. Throws TrustlineCheckUnavailable when Horizon cannot be read, so an
+ * outage is never read as "holds nothing" or as "holds enough".
+ */
+export async function assetBalance(userAddress: string, asset: StellarAsset): Promise<number> {
+  let acc: Awaited<ReturnType<typeof horizon.loadAccount>>
+  try {
+    acc = await horizon.loadAccount(userAddress)
+  } catch (e: any) {
+    if (e?.response?.status === 404) return 0
+    throw new TrustlineCheckUnavailable()
+  }
+  const classic = classicAsset(asset)
+  const line = acc.balances.find((b: any) =>
+    classic
+      ? b.asset_code === classic.getCode() && b.asset_issuer === classic.getIssuer()
+      : b.asset_type === 'native',
+  )
+  const n = Number(line?.balance ?? 0)
+  return isFinite(n) ? n : 0
+}
+
 /** Check whether `userAddress` already has a LUSD trustline. */
 export async function hasLusdTrustline(userAddress: string): Promise<boolean> {
   return hasTrustline(userAddress, LUSD_TRUSTLINE)

@@ -40,6 +40,11 @@ const query = vi.fn(async (_sql: string) => {
   if (down.db) throw new Error('connect ECONNREFUSED')
   return { rows: [], rowCount: 0 }
 })
+vi.mock('@/lib/swap', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../swap')>()),
+  hasTrustline: async () => true,
+  assetBalance: async () => 1e9,
+}))
 vi.mock('@/lib/db', async (importOriginal) => ({
   COLLATERAL_USD_SQL: (await importOriginal<typeof import('../db')>()).COLLATERAL_USD_SQL,
   ensureSchema: async () => {

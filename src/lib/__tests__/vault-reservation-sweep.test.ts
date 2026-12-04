@@ -127,7 +127,7 @@ function answer(sql: string, params: any[]): { rows: any[] } {
       ],
     }
   }
-  if (sql.includes('as strike_notional')) {
+  if (sql.includes('as strike_pending')) {
     const [address, underlying, dateKey, lo, hi] = params
     const live = rows.filter((r) => r.underlying === underlying && (r.state === 'pending' || r.state === 'opened'))
     const sum = (rs: Row[], f: (r: Row) => number) => rs.reduce((a, r) => a + f(r), 0)
@@ -140,8 +140,12 @@ function answer(sql: string, params: any[]): { rows: any[] } {
             (r) => r.collateral,
           ),
           epoch_put: 0,
-          strike_notional: sum(
-            live.filter((r) => r.strike_price >= lo && r.strike_price <= hi),
+          strike_opened: sum(
+            live.filter((r) => r.state === 'opened' && r.strike_price >= lo && r.strike_price <= hi),
+            (r) => r.notional_usd,
+          ),
+          strike_pending: sum(
+            live.filter((r) => r.state === 'pending' && r.strike_price >= lo && r.strike_price <= hi),
             (r) => r.notional_usd,
           ),
         },
@@ -208,8 +212,9 @@ describe('a lapsed reservation stops holding the strike once swept', () => {
     add({ address: 'GTHROW2', notional_usd: 3_000 })
     add({ address: 'GTHROW3', notional_usd: 3_000 })
 
-    // Before: a fourth address — who never named any of them — is refused.
-    await expect(assertQuoteAllowed(policy())).rejects.toMatchObject({ code: 'strike_limit_exceeded' })
+    // Before the sweep a fourth address is no longer refused: reservations
+    // nobody opened hold only PENDING_STRIKE_SHARE of the strike, however many.
+    await expect(assertQuoteAllowed(policy())).resolves.toBeUndefined()
 
     const swept = await sweepLapsedReservations(async () => [])
     expect(swept).toMatchObject({ owners: 3, opened: 0, unused: 3, kept: 0 })

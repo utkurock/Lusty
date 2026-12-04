@@ -20,6 +20,11 @@ const getSpot = vi.fn()
 const logTransaction = vi.fn()
 const reserveAction = vi.fn(async (..._a: any[]) => ({ alreadyProcessed: false }))
 
+vi.mock('@/lib/swap', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../swap')>()),
+  hasTrustline: async () => true,
+  assetBalance: async () => 1e9,
+}))
 vi.mock('@/lib/vault-contract', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../vault-contract')>()),
   getVaultPaused: async () => false,

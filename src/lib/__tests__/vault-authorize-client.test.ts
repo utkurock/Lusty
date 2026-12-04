@@ -26,6 +26,12 @@ vi.mock('@/lib/db', async (importOriginal) => ({
     },
   }),
 }))
+const held = vi.hoisted(() => ({ balance: 1e9 }))
+vi.mock('@/lib/swap', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../swap')>()),
+  hasTrustline: async () => true,
+  assetBalance: async () => held.balance,
+}))
 vi.mock('@/lib/circuit-breaker', () => ({ getBreakerState: async () => ({ tripped: false }) }))
 vi.mock('@/lib/spot', () => ({
   getSpot: async (asset: any) => ({ price: 0.25, symbol: asset.symbol, source: 'reflector', asOf: Date.now() }),
@@ -61,6 +67,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   inserts.length = 0
+  held.balance = 1e9
 })
 
 const expiry = () => upcomingExpiryDates(new Date(), XLM.expiry)[0]
@@ -196,5 +203,17 @@ describe('a strike the book does not offer is not co-signed', () => {
     // 0.3 / 0.25 = 1.2, the farthest call rung.
     const res = await request('203.0.113.52', quote({ authEntries: [quoterEntry()] }))
     expect(res.status).toBe(200)
+  })
+})
+
+describe('a signature costs holding the escrow', () => {
+  // Free signatures for throwaway addresses held strikes closed to every
+  // honest writer. The owner now has to hold what the open will escrow.
+  it('refuses an owner that does not hold the collateral, before anything is reserved', async () => {
+    held.balance = 99
+    const res = await request('203.0.113.60', quote({ authEntries: [quoterEntry()] }))
+    expect(res.status).toBe(409)
+    expect((await res.json()).code).toBe('collateral_unfunded')
+    expect(inserts).toHaveLength(0)
   })
 })

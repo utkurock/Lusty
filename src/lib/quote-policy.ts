@@ -89,6 +89,12 @@ export interface OnChainPosition {
 /** Reservations that still count: not yet matched to a deposit, not unused. */
 const OUTSTANDING = `state in ('pending','opened')`
 
+/**
+ * The most of a strike's inventory cap that reservations not yet opened may
+ * hold. The rest stays for positions that exist.
+ */
+const PENDING_STRIKE_SHARE = 0.5
+
 /** One position's terms, rounded so a contract read and a request agree. */
 function termsKey(side: string, collateral: number, strike: number, expiryMs: number): string {
   return `${side}|${collateral.toFixed(6)}|${strike.toFixed(6)}|${expiryMs}`
@@ -399,7 +405,9 @@ export async function assertQuoteAllowed(input: PolicyInput): Promise<void> {
        coalesce(sum(collateral) filter (
          where address = $1 and subtype = 'put' and left(expiry_iso, 10) = $3), 0)::float8 as epoch_put,
        coalesce(sum(notional_usd) filter (
-         where strike_price between $4 and $5 and signed_at > now() - interval '14 days'), 0)::float8 as strike_notional
+         where state = 'opened' and strike_price between $4 and $5 and signed_at > now() - interval '14 days'), 0)::float8 as strike_opened,
+       coalesce(sum(notional_usd) filter (
+         where state = 'pending' and strike_price between $4 and $5 and signed_at > now() - interval '14 days'), 0)::float8 as strike_pending
      from quote_reservations
      where underlying = $2 and ${OUTSTANDING}`,
     [input.address, input.underlying, dateKey, lo, hi]
@@ -491,8 +499,17 @@ export async function assertQuoteAllowed(input: PolicyInput): Promise<void> {
         and t.created_at > now() - interval '14 days'`,
     [lo, hi, input.underlying]
   )
+  // Reservations nobody has opened yet count only up to a share of the cap.
+  // They are what an anonymous caller can create (one co-signature each), and
+  // a lapsed one keeps counting until the sweep proves it unused: counted in
+  // full, they let signatures alone close a strike to every honest writer.
+  // Opened positions and indexed deposits count in full.
+  const pendingHeld = Math.min(
+    Number(reserved.strike_pending ?? 0),
+    PENDING_STRIKE_SHARE * input.strikeInventoryLimitUsd,
+  )
   const strikeNotional =
-    parseFloat(strikeRes.rows[0]?.sum ?? '0') + Number(reserved.strike_notional ?? 0)
+    parseFloat(strikeRes.rows[0]?.sum ?? '0') + Number(reserved.strike_opened ?? 0) + pendingHeld
   if (strikeNotional + input.notionalUsd > input.strikeInventoryLimitUsd) {
     throw new PolicyRejection(
       `strike $${input.strikePrice.toFixed(4)} is full — $${strikeNotional.toFixed(0)} of $${input.strikeInventoryLimitUsd} already sold against this strike. Pick a different strike.`,

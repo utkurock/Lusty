@@ -14,9 +14,9 @@ import { isScheduledExpiry, minDaysToExpiry } from '@/lib/expiries'
 import { assertQuoteAllowed, PolicyRejection, reserveQuote } from '@/lib/quote-policy'
 import { launchPolicy } from '@/lib/launch-gate'
 import { getBreakerState } from '@/lib/circuit-breaker'
-import { requestedUnderlying } from '@/lib/assets'
+import { requestedUnderlying, type StellarAsset } from '@/lib/assets'
 import { limitsRefusal, pauseRefusal } from '@/lib/vault-limits'
-import { hasTrustline } from '@/lib/swap'
+import { assetBalance, hasTrustline } from '@/lib/swap'
 import { NETWORK_PASSPHRASE } from '@/lib/stellar'
 import {
   expectedOpenInvocation,
@@ -246,6 +246,35 @@ export async function POST(req: Request) {
           { status: 400 },
         )
       }
+    }
+
+    // The owner has to hold what the open will escrow. Without this a
+    // signature, and the reservation it carries against the shared strike
+    // inventory, cost nothing: throwaway addresses that could never open a
+    // position held strikes closed to every honest writer. The client converts
+    // USDC to cash before it asks for this signature, so a real writer holds
+    // the escrow by now.
+    const escrowAsset: StellarAsset =
+      body.side === 'call'
+        ? asset.stellarAsset
+        : { kind: 'issued', code: asset.cash.code, issuer: asset.cash.issuer }
+    let held: number
+    try {
+      held = await assetBalance(body.address, escrowAsset)
+    } catch {
+      return NextResponse.json(
+        { error: 'balance check unavailable — please retry', code: 'balance_check_unavailable' },
+        { status: 503 },
+      )
+    }
+    if (held < body.collateralAmount) {
+      return NextResponse.json(
+        {
+          error: `Your account holds ${held} and the position escrows ${body.collateralAmount} — fund it before writing.`,
+          code: 'collateral_unfunded',
+        },
+        { status: 409 },
+      )
     }
 
     const expiryMs = new Date(body.expiryIso).getTime()
