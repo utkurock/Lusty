@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, mkdirSync } from 'fs'
 import { tmpdir } from 'os'
 import path from 'path'
 import { describe, expect, it } from 'vitest'
-import { ROLE_CONTROLS, deskFromManifest, releaseRefusals } from '../../../scripts/lib/deploy-guard.mjs'
+import { ROLE_CONTROLS, deskFromManifest, releaseRefusals, roleControlRefusals } from '../../../scripts/lib/deploy-guard.mjs'
 
 // The public-network deploy guard.
 // ================================
@@ -209,9 +209,9 @@ describe('the public-network deploy guard', () => {
       r.accounts[ADMIN] = single
     })
     expect(out).toEqual([
-      expect.stringContaining('has 1 signer(s), and the release documents 3'),
-      expect.stringContaining('med threshold of 1, below the documented 2'),
-      expect.stringContaining('high threshold of 1, below the documented 2'),
+      expect.stringContaining('has 1 signing key(s) with weight, and the release documents 3'),
+      expect.stringContaining('reaches its med threshold of 1 with fewer than the documented 2'),
+      expect.stringContaining('reaches its high threshold of 1 with fewer than the documented 2'),
     ])
   })
 
@@ -222,7 +222,43 @@ describe('the public-network deploy guard', () => {
       const weak = { thresholds: { low: 1, med: 1, high: 1 }, signers: signers(3) }
       r.manifest.accounts[GUARDIAN] = { roles: ['guardian'], ...weak }
       r.accounts[GUARDIAN] = weak
-    })).toEqual([expect.stringContaining(`${GUARDIAN} has a high threshold of 1`)])
+    })).toEqual([expect.stringContaining(`${GUARDIAN} reaches its high threshold of 1 with fewer than the documented 2`)])
+  })
+
+  // Counting list entries let one heavy key, or keys of weight 0, pass as a
+  // 2-of-3. What counts is how many keys it takes to reach each threshold.
+  it('refuses a role one heavy key controls alone, though three keys are listed', () => {
+    const heavy = {
+      thresholds: { low: 2, med: 2, high: 2 },
+      signers: [{ key: 'GHEAVY'.padEnd(56, 'X'), weight: 2 }, ...signers(2)],
+    }
+    const out = refusals((r) => {
+      r.manifest.accounts[ADMIN] = { roles: ['admin'], ...heavy }
+      r.accounts[ADMIN] = heavy
+    })
+    expect(out).toEqual([
+      expect.stringContaining('reaches its med threshold of 2 with fewer than the documented 2'),
+      expect.stringContaining('reaches its high threshold of 2 with fewer than the documented 2'),
+    ])
+  })
+
+  it('does not count weight-0 signers as keys', () => {
+    const hollow = {
+      thresholds: { low: 1, med: 1, high: 1 },
+      signers: [{ key: 'GREAL'.padEnd(56, 'X'), weight: 1 }, ...signers(2).map((s) => ({ ...s, weight: 0 }))],
+    }
+    const out = refusals((r) => {
+      r.manifest.accounts[ADMIN] = { roles: ['admin'], ...hollow }
+      r.accounts[ADMIN] = hollow
+    })
+    expect(out).toContainEqual(expect.stringContaining('has 1 signing key(s) with weight'))
+  })
+
+  it('refuses a signer that is not a key', () => {
+    expect(roleControlRefusals('admin', 'GADMIN', {
+      thresholds: { med: 2, high: 2 },
+      signers: [...signers(3), { key: 'XHASH', weight: 2, type: 'sha256_hash' }],
+    }, ROLE_CONTROLS.admin)).toContainEqual(expect.stringContaining('not keys (sha256_hash)'))
   })
 })
 

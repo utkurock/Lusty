@@ -36,6 +36,46 @@ const LIMIT_FIELDS = [
   'max_premium_bps',
 ]
 
+/**
+ * Why an account's signers and thresholds do not give the documented control.
+ *
+ * Counted in approvals, not in list entries: a signer with weight 0 cannot
+ * approve anything, a hash-x or pre-authorized-transaction signer approves
+ * without any key, and one heavy key can meet a threshold the list length
+ * suggests needs several. So only ed25519 signers with weight above zero count,
+ * any other kind with weight is refused outright, and for each threshold the
+ * combined weight of the (quorum - 1) heaviest keys must stay below it: no
+ * fewer than `quorum` keys can then reach it. Exported for the tests.
+ */
+export function roleControlRefusals(role, address, live, control) {
+  const out = []
+  const signers = live.signers ?? []
+  const keyed = (s) => !s.type || s.type === 'ed25519_public_key'
+  const active = signers.filter((s) => Number(s.weight) > 0 && keyed(s))
+  const keyless = signers.filter((s) => Number(s.weight) > 0 && !keyed(s))
+  if (keyless.length) {
+    out.push(`the ${role} account ${address} has ${keyless.length} signer(s) that are not keys (${keyless.map((s) => s.type).join(', ')})`)
+  }
+  if (active.length < control.minSigners) {
+    out.push(`the ${role} account ${address} has ${active.length} signing key(s) with weight, and the release documents ${control.minSigners}`)
+  }
+  const weights = active.map((s) => Number(s.weight)).sort((x, y) => y - x)
+  const total = weights.reduce((a, w) => a + w, 0)
+  const t = live.thresholds ?? {}
+  for (const [name, quorum] of [['med', control.minMed], ['high', control.minHigh]]) {
+    const threshold = Number(t[name])
+    const fewest = weights.slice(0, quorum - 1).reduce((a, w) => a + w, 0)
+    if (!(threshold > fewest)) {
+      out.push(
+        `the ${role} account ${address} reaches its ${name} threshold of ${t[name]} with fewer than the documented ${quorum} key(s)`,
+      )
+    } else if (threshold > total) {
+      out.push(`the ${role} account ${address} cannot reach its ${name} threshold of ${t[name]} with all its keys`)
+    }
+  }
+  return out
+}
+
 const sortSigners = (signers) =>
   [...(signers ?? [])].sort((a, b) => a.key.localeCompare(b.key))
 
@@ -158,17 +198,7 @@ export function releaseRefusals({ manifest, network, symbol, wasmHash, desk, lim
     if (accountShape(recorded) !== accountShape(live)) {
       out.push(`the ${role} account ${address} does not match the manifest's record of its signers and thresholds`)
     }
-    const signers = sortSigners(live.signers)
-    const t = live.thresholds ?? {}
-    if (signers.length < control.minSigners) {
-      out.push(`the ${role} account ${address} has ${signers.length} signer(s), and the release documents ${control.minSigners}`)
-    }
-    if (Number(t.med) < control.minMed) {
-      out.push(`the ${role} account ${address} has a med threshold of ${t.med}, below the documented ${control.minMed}`)
-    }
-    if (Number(t.high) < control.minHigh) {
-      out.push(`the ${role} account ${address} has a high threshold of ${t.high}, below the documented ${control.minHigh}`)
-    }
+    out.push(...roleControlRefusals(role, address, live, control))
   }
 
   return out
