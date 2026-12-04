@@ -54,6 +54,17 @@ export async function GET(req: Request) {
       )
     }
 
+    // Before anything that costs a read: the pause and limits checks below go
+    // to the chain and the utilization input to the database, so a limit placed
+    // after them let a refused caller drive that work anyway.
+    const rl = clientRateLimit(req, 'vault-quote', 60_000, 60, 1200)
+    if (!rl.ok) {
+      return NextResponse.json(
+        { error: `rate limited — retry after ${rl.retryAfter}s` },
+        { status: 429 },
+      )
+    }
+
     // A paused instance refuses every open; a quote or a signature for one is
     // a promise the contract will break. Settlement is untouched by this.
     const paused = await pauseRefusal(asset)
@@ -94,16 +105,6 @@ export async function GET(req: Request) {
       // Utilization is optional; clamp to [0,1]. Absent → empty pool (max APR).
       const asked = Number(utilRaw)
       util = isFinite(asked) ? Math.max(0, Math.min(1, asked)) : 0
-    }
-
-    // Cheap shared rate limit so a public endpoint can't be used to pummel the
-    // upstream price feeds through us.
-    const rl = clientRateLimit(req, 'vault-quote', 60_000, 60, 1200)
-    if (!rl.ok) {
-      return NextResponse.json(
-        { error: `rate limited — retry after ${rl.retryAfter}s` },
-        { status: 429 },
-      )
     }
 
     const { price: spot, source: spotSource } = await getSpot(asset)
