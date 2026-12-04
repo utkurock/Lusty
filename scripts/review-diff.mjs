@@ -33,6 +33,14 @@ switch (result.status) {
         `every one is in ${scope.log} §8.`,
     )
     break
+  case 'rewritten':
+    console.error(
+      `review-diff: ${scope.log} §8 is append-only, and ${result.removed.length} row(s) it held since ` +
+        `${result.tag} are gone at HEAD:\n`,
+    )
+    for (const r of result.removed) console.error(`  ${r}`)
+    console.error('\nRestore them; correct a row by adding a new one that says so.')
+    process.exit(1)
   case 'unrecorded':
     console.error(
       `review-diff: ${result.unrecorded.length} commit(s) since ${result.tag} change the contract or ` +

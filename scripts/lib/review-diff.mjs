@@ -15,10 +15,28 @@
 //
 // Whether the change was re-reviewed is a column in that row and a human's
 // call; this only refuses the change nobody wrote down.
+//
+// The gate guards itself too. Its own inputs — the scope file, the release
+// manifests, the log, these scripts and the CI workflow that runs them — are
+// always in scope, whatever the scope file says, and the scope is the union of
+// the one at the tag and the one at HEAD, so a commit cannot shrink it to get
+// itself past. §8 is append-only: a row that existed at the tag or at any later
+// commit has to still be there at HEAD, and a row a commit added for itself
+// counts only while it stays. Merge commits are examined like any other: a
+// merge whose tree differs from every parent on a scope path brought in code
+// of its own (git's history simplification leaves the others out).
 
 import { execFileSync } from 'node:child_process'
 
 const SECTION = /^##\s+8\.\s/m
+
+/** The gate's own inputs: in scope whatever the scope file lists. */
+export const CONTROL_PATHS = [
+  'release',
+  'scripts/review-diff.mjs',
+  'scripts/lib/review-diff.mjs',
+  '.github/workflows/ci.yml',
+]
 
 /** The rows of §8's table, as their trimmed text, header and divider left out. */
 export function changeLogRows(markdown) {
@@ -71,7 +89,7 @@ export function addedRows(before, after) {
  *   | { status: 'not-ancestor', tag: string }
  *   | { status: 'ok' | 'unrecorded', tag: string, changed: string[], unrecorded: { sha: string, subject: string }[] }}
  */
-export function reviewDiff({ scope, git }) {
+export function reviewDiff({ scope, git, scopeFile = 'release/review-scope.json' }) {
   const tag = scope.tag
   let tagCommit
   try {
@@ -85,27 +103,50 @@ export function reviewDiff({ scope, git }) {
     return { status: 'not-ancestor', tag }
   }
 
-  const pathspec = [...scope.paths, ...(scope.exclude ?? []).map((p) => `:(exclude)${p}`)]
-  const changed = git(['rev-list', '--no-merges', '--reverse', `${tagCommit}..HEAD`, '--', ...pathspec])
-    .split('\n')
-    .filter(Boolean)
-
-  const show = (rev) => {
+  const show = (rev, path) => {
     try {
-      return git(['show', `${rev}:${scope.log}`])
+      return git(['show', `${rev}:${path}`])
     } catch {
       return ''
     }
   }
-  const logged = loggedCommits(show('HEAD'))
+  // The scope as it was when the review closed, unioned with today's: a
+  // commit that narrows the scope file is still judged by the reviewed one.
+  let tagScope = {}
+  try {
+    tagScope = JSON.parse(show(tagCommit, scopeFile) || '{}')
+  } catch {
+    tagScope = {}
+  }
+  const paths = [...new Set([...scope.paths, ...(tagScope.paths ?? []), ...CONTROL_PATHS, scope.log])]
+  const tagExcludes = new Set(tagScope.exclude ?? scope.exclude ?? [])
+  const excludes = (scope.exclude ?? []).filter((p) => tagExcludes.has(p))
+  const pathspec = [...paths, ...excludes.map((p) => `:(exclude)${p}`)]
+  const changed = git(['rev-list', '--reverse', `${tagCommit}..HEAD`, '--', ...pathspec])
+    .split('\n')
+    .filter(Boolean)
+
+  const log = (rev) => show(rev, scope.log)
+  const headLog = log('HEAD')
+  const headRows = new Set(changeLogRows(headLog))
+  const logged = loggedCommits(headLog)
+
+  // Append-only: every row the log has held since the tag is still there.
+  const logCommits = git(['rev-list', `${tagCommit}..HEAD`, '--', scope.log]).split('\n').filter(Boolean)
+  const removed = new Set()
+  for (const rev of [tagCommit, ...logCommits]) {
+    for (const row of changeLogRows(log(rev))) if (!headRows.has(row)) removed.add(row)
+  }
 
   const unrecorded = []
   for (const sha of changed) {
     if (isLogged(sha, logged)) continue
-    if (addedRows(show(`${sha}^`), show(sha)).length > 0) continue
+    const parent = git(['rev-parse', `${sha}^`]).trim()
+    if (addedRows(log(parent), log(sha)).some((r) => headRows.has(r))) continue
     unrecorded.push({ sha, subject: git(['log', '-1', '--format=%s', sha]).trim() })
   }
-  return { status: unrecorded.length ? 'unrecorded' : 'ok', tag, changed, unrecorded }
+  const status = removed.size ? 'rewritten' : unrecorded.length ? 'unrecorded' : 'ok'
+  return { status, tag, changed, unrecorded, removed: [...removed] }
 }
 
 /** `git` in a directory, returning stdout and throwing on a non-zero exit. */

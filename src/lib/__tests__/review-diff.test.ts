@@ -129,8 +129,10 @@ describe('reviewDiff against a repository', () => {
     write('contracts/vault/src/lib.rs', 'v2')
     const sha = commit('change the contract')
     write('docs/SECURITY-REVIEW.md', doc([`| \`${sha.slice(0, 7)}\` | lib | finding | yes |`]))
-    commit('record it')
-    expect(reviewDiff({ scope, git })).toMatchObject({ status: 'ok', changed: [sha] })
+    const record = commit('record it')
+    // The log is in scope too; the commit that records the change adds a row,
+    // so it records itself.
+    expect(reviewDiff({ scope, git })).toMatchObject({ status: 'ok', changed: [sha, record] })
   })
 
   it('accepts a change that adds its own row', () => {
@@ -148,7 +150,56 @@ describe('reviewDiff against a repository', () => {
     write('contracts/vault/src/lib.rs', 'v2')
     write('docs/SECURITY-REVIEW.md', doc([placeholder]))
     commit('change the contract, drop the row')
-    expect(reviewDiff({ scope, git })).toMatchObject({ status: 'unrecorded' })
+    expect(reviewDiff({ scope, git })).toMatchObject({ status: 'rewritten', removed: ['| `0000000` | old | x | yes |'] })
+  })
+
+  it('does not accept a self-added row that a later commit deletes', () => {
+    git(['tag', 'rc-final'])
+    write('contracts/vault/src/lib.rs', 'v2')
+    write('docs/SECURITY-REVIEW.md', doc(['| this commit | lib | finding | pending |']))
+    commit('change the contract and record it')
+    write('docs/SECURITY-REVIEW.md', doc([placeholder]))
+    commit('quietly drop the row')
+    expect(reviewDiff({ scope, git })).toMatchObject({ status: 'rewritten' })
+  })
+
+  it('examines a merge that brings in scope content of its own', () => {
+    git(['tag', 'rc-final'])
+    git(['checkout', '-q', '-b', 'side'])
+    write('README.md', 'side work')
+    commit('side work outside the scope')
+    git(['checkout', '-q', 'main'])
+    write('README.md', 'main work')
+    commit('main work outside the scope')
+    // The merge resolves the conflict and slips a contract change in with it.
+    try {
+      git(['merge', '-q', 'side', '-m', 'merge'])
+    } catch {
+      // conflict expected
+    }
+    write('README.md', 'merged')
+    write('contracts/vault/src/lib.rs', 'changed inside the merge')
+    git(['add', '-A'])
+    git(['commit', '-q', '--no-edit'])
+    const merge = git(['rev-parse', 'HEAD']).trim()
+    expect(reviewDiff({ scope, git })).toMatchObject({ status: 'unrecorded', unrecorded: [{ sha: merge }] })
+  })
+
+  it('keeps the gate and the release record in scope, whatever the scope file lists', () => {
+    git(['tag', 'rc-final'])
+    write('scripts/lib/review-diff.mjs', '// weakened')
+    const sha = commit('edit the gate')
+    expect(reviewDiff({ scope, git })).toMatchObject({ status: 'unrecorded', unrecorded: [{ sha }] })
+  })
+
+  it('judges a commit by the scope at the tag, not one it narrowed', () => {
+    write('release/review-scope.json', JSON.stringify(scope))
+    commit('scope file')
+    git(['tag', 'rc-final'])
+    write('contracts/vault/src/lib.rs', 'v2')
+    const sha = commit('change the contract')
+    const narrowed = { ...scope, paths: [] }
+    expect(reviewDiff({ scope: narrowed, git })).toMatchObject({ status: 'unrecorded', unrecorded: [{ sha }] })
   })
 
   it('refuses a tag that is not in the history', () => {
