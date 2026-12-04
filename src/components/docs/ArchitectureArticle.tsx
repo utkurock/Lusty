@@ -324,8 +324,8 @@ APR ladder : nearest strike pinned to 120% × min(1, days / ref),
           <li>An unavailable or stale feed, database, breaker or oracle refuses the operation.</li>
           <li>
             A circuit breaker halts deposits on a volatility spike (3× the 24h
-            baseline), oracle stress (a 10% one-minute move or a dead feed) or a
-            per-epoch loss cap. A manual trip clears only by hand.
+            baseline) or oracle stress (a 10% one-minute move or a dead feed). A
+            manual trip clears only by hand.
           </li>
           <li>
             The admin and LUSD issuer are 2-of-3; admin, quoter and treasury are

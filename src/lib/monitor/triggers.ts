@@ -1,6 +1,4 @@
-import { getPool, ensureSchema } from '@/lib/db'
 import {
-  ALL_BOOKS,
   getScopeState,
   setBreaker,
   type BreakerState,
@@ -10,14 +8,18 @@ import { computeVolRatio, fetchCloses } from './checks'
 
 /**
  * Automatic circuit-breaker triggers (P1-8 step 2). Evaluates the halt
- * conditions called out in the SCF risk review — volatility spike, oracle
- * stress, and a per-epoch loss cap — and trips/clears the breakers via
- * `setBreaker(..., 'auto')`. Wired into the monitor cron.
+ * conditions — volatility spike and oracle stress — and trips/clears the
+ * breakers via `setBreaker(..., 'auto')`. Wired into the monitor cron.
  *
- * Volatility and oracle stress are a market's own, so each trips only the
- * book of the asset that moved; a thin market moved on purpose halts that
- * book, not the desk. The loss cap is counted over every book, so it trips
- * the desk-wide switch.
+ * Both are a market's own, so each trips only the book of the asset that
+ * moved; a thin market moved on purpose halts that book, not the desk. The
+ * desk-wide switch is an admin's.
+ *
+ * There used to be a per-epoch loss cap on the desk switch. It summed claim
+ * rows from the retired custodial rail, which nothing writes any more, and it
+ * counted assignment as the loss when in the vault model an assigned position
+ * is the vault's gain; it could never trip, so it was removed rather than
+ * left looking like a control.
  *
  * Safety rule: this only ever touches breaker rows it owns. A breaker tripped
  * manually by an admin (`source = 'manual'`) is never auto-cleared, even once
@@ -30,28 +32,12 @@ const VOL_HALT_MULT = Number(process.env.MONITOR_VOL_HALT_MULT ?? 3)
 // A single recent 1-minute move beyond this percent is treated as oracle
 // stress (feed dislocation / flash move) and halts deposits.
 const ORACLE_JUMP_PCT = Number(process.env.MONITOR_ORACLE_JUMP_PCT ?? 10)
-// USD notional assigned against the vault in the current weekly epoch beyond
-// which deposits are halted for the rest of the epoch.
-const EPOCH_LOSS_CAP_USD = Number(process.env.MONITOR_EPOCH_LOSS_CAP_USD ?? 25_000)
 
 export interface AutoHaltEval {
-  /** Which switch the reasons are for: a book's symbol, or ALL_BOOKS. */
+  /** Which switch the reasons are for: a book's symbol. */
   scope: string
   halt: boolean
   reasons: string[]
-}
-
-/** Start (UTC) of the current weekly epoch — most recent Friday 08:00 UTC. */
-export function currentEpochStart(now = new Date()): Date {
-  const d = new Date(now)
-  // 0=Sun … 5=Fri. Days since last Friday.
-  const daysSinceFri = (d.getUTCDay() - 5 + 7) % 7
-  const start = new Date(
-    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - daysSinceFri, 8, 0, 0, 0)
-  )
-  // If it's Friday but before 08:00 UTC, the epoch started the previous Friday.
-  if (start.getTime() > d.getTime()) start.setUTCDate(start.getUTCDate() - 7)
-  return start
 }
 
 async function volSpikeHalt(asset: UnderlyingAsset): Promise<string | null> {
@@ -84,54 +70,18 @@ async function oracleStressHalt(asset: UnderlyingAsset): Promise<string | null> 
   }
 }
 
-/** USD notional assigned against the vault since the current epoch started. */
-export async function epochAssignedNotionalUsd(): Promise<number> {
-  await ensureSchema()
-  const res = await getPool().query(
-    `select coalesce(sum(d.amount), 0)::float8 as assigned_usd
-       from transactions c
-       join transactions d
-         on d.type = 'deposit'
-        and d.tx_hash = (c.metadata->>'depositHash')
-      where c.type = 'claim'
-        and (c.metadata->>'outcome') = 'assigned'
-        and c.created_at >= $1`,
-    [currentEpochStart().toISOString()]
-  )
-  return Number(res.rows[0]?.assigned_usd ?? 0)
-}
-
-async function epochLossHalt(): Promise<string | null> {
-  try {
-    const assigned = await epochAssignedNotionalUsd()
-    if (assigned >= EPOCH_LOSS_CAP_USD) {
-      return `per-epoch loss cap — $${assigned.toFixed(0)} assigned this epoch (cap $${EPOCH_LOSS_CAP_USD})`
-    }
-    return null
-  } catch {
-    // Can't read assignments → don't auto-halt on this signal alone.
-    return null
-  }
-}
-
 const evaluation = (scope: string, found: (string | null)[]): AutoHaltEval => {
   const reasons = found.filter((r): r is string => r !== null)
   return { scope, halt: reasons.length > 0, reasons }
 }
 
-/**
- * Evaluate every auto-halt condition, one evaluation per switch: the desk's
- * first, then each enabled book's. Never throws.
- */
+/** Evaluate every auto-halt condition, one evaluation per enabled book. Never throws. */
 export async function evaluateAutoHalt(): Promise<AutoHaltEval[]> {
-  const books = enabledUnderlyings()
-  const [desk, ...perBook] = await Promise.all([
-    epochLossHalt().then((r) => evaluation(ALL_BOOKS, [r])),
-    ...books.map(async (asset) =>
+  return Promise.all(
+    enabledUnderlyings().map(async (asset) =>
       evaluation(asset.symbol, await Promise.all([volSpikeHalt(asset), oracleStressHalt(asset)]))
     ),
-  ])
-  return [desk, ...perBook]
+  )
 }
 
 export interface AutoBreakerChange {

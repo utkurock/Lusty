@@ -748,8 +748,8 @@ max premium               20% of collateral at the oracle price`}
                 instances have no such fallback and stay escrowed.
               </li>
               <li>
-                Deposits halt automatically on a volatility spike, oracle stress
-                or a per-epoch loss cap, or by hand.
+                Deposits halt automatically on a volatility spike or oracle
+                stress, or by hand.
               </li>
             </List>
             <H>Responsible testing</H>

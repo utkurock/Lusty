@@ -146,9 +146,8 @@ boundaries between components fall, including the limits we know about.
 - Operations fail closed. If the price feed, the database, the breaker state
   or the oracle is unavailable or stale, the request is refused.
 - A circuit breaker halts deposits on a volatility spike (3x the daily
-  baseline), on oracle stress (a 10% one-minute move or an unreachable feed),
-  and when a per-epoch loss cap is hit. A manual trip can only be cleared by
-  a human.
+  baseline) and on oracle stress (a 10% one-minute move or an unreachable
+  feed). A manual trip can only be cleared by a human.
 - The LUSD issuer requires 2-of-3 signatures for every operation, including
   minting. The distributor stays hot for faucet and swap payments and needs
   2-of-3 for signer or threshold changes. Neither account holds option

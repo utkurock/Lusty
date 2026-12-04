@@ -35,7 +35,7 @@ vi.mock('@/lib/db', () => ({
   }),
 }))
 
-// XLM's feed moves 12% in a minute; BTC's is calm. No assignments this epoch.
+// XLM's feed moves 12% in a minute; BTC's is calm.
 const closes: Record<string, number[]> = {
   XLM: [0.2, 0.2, 0.2, 0.2, 0.2, 0.224],
   BTC: [60_000, 60_010, 60_005, 60_020, 60_000, 60_015],

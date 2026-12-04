@@ -267,8 +267,8 @@ Reports of these are acknowledged but triaged as known.
   per-process count. Read-only endpoints (price, quote, stats, leaderboard, news) stay
   per-process on purpose.
 - **Each book has its own circuit breaker**, and the desk has one over all of them.
-  Volatility or oracle stress on an asset halts that asset's book; the per-epoch loss cap
-  and an admin's desk-wide halt stop every book. Moving one thin market to stop a different
+  Volatility or oracle stress on an asset halts that asset's book; an admin's desk-wide
+  halt stops every book. Moving one thin market to stop a different
   book is in scope and counts as a finding.
 - **On v4, a raised-and-reverted limit is seen after the fact, not prevented.**
   Reconciliation compares two readings, so a `set_limits` raised and restored between them

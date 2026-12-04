@@ -7,7 +7,7 @@ import { getPool, ensureSchema } from './db'
  *
  * One switch per book plus one over the whole desk. A stress condition on one
  * market halts that market's book; the desk-wide switch is for what is not
- * any one market's (the per-epoch loss cap, an admin halting everything). A
+ * any one market's (an admin halting everything). A
  * book is quoting only while both its own switch and the desk's are open.
  */
 

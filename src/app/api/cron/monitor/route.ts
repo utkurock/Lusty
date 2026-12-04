@@ -45,7 +45,7 @@ async function handle(req: Request) {
   const toDeliver = alerts.filter((a) => a.severity !== 'info')
 
   // Auto circuit breakers: trip/clear quoting per book based on the halt conditions
-  // (vol spike, oracle stress, per-epoch loss cap). A state change is itself
+  // (vol spike, oracle stress). A state change is itself
   // a critical alert so operators see the kill-switch flip in real time.
   const breakers = await applyAutoBreaker()
   for (const { state, evaluation } of breakers) {

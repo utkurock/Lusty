@@ -396,8 +396,8 @@ async function createSchema(): Promise<void> {
 
     -- Circuit breaker: a single-row kill-switch for new deposits (P1-8).
     -- When tripped, the deposit endpoint fails closed (503). Can be set
-    -- manually by an admin or automatically by a future risk trigger
-    -- (vol spike / oracle stress / per-epoch loss cap).
+    -- manually by an admin or automatically by a risk trigger
+    -- (vol spike / oracle stress).
     create table if not exists circuit_breaker (
       id          integer primary key default 1 check (id = 1),
       tripped     boolean not null default false,
