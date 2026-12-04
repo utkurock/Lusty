@@ -512,7 +512,9 @@ export async function POST(req: Request) {
     // timeout the payout may still land, and a released guard would pay this
     // funding hash again — see lib/payout-submit.
     const submission = await submitPayout(
-      () => server.submitTransaction(payoutTx as any) as Promise<{ hash: string }>,
+      // The payout goes to the claimant's own account, which signed the funding:
+      // the SEP-29 memo check would only refuse it locally after the guard is taken.
+      () => server.submitTransaction(payoutTx as any, { skipMemoRequiredCheck: true }) as Promise<{ hash: string }>,
       payoutTx.hash().toString('hex')
     )
     if (submission.kind === 'rejected') {

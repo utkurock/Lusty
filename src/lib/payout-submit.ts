@@ -17,6 +17,8 @@
 // the payout's hash written beside it, so the one transaction that may have
 // paid can be looked up rather than paid again.
 
+import { AccountRequiresMemoError } from '@stellar/stellar-sdk'
+
 export type PayoutSubmission =
   | { kind: 'landed'; hash: string }
   | { kind: 'rejected'; error: unknown }
@@ -41,6 +43,9 @@ export async function submitPayout(
     return { kind: 'landed', hash: res.hash }
   } catch (error) {
     if (rejectedByNetwork(error)) return { kind: 'rejected', error }
+    // Refused by the SDK before anything was sent: SEP-29's memo check runs
+    // ahead of the POST. Nothing can land, so the guard can go.
+    if (error instanceof AccountRequiresMemoError) return { kind: 'rejected', error }
     return { kind: 'unknown', hash: payoutHash, error }
   }
 }

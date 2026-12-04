@@ -11,6 +11,7 @@ import { Keypair } from '@stellar/stellar-sdk'
 // down, and read what happened to the guard.
 
 import { rejectedByNetwork, submitPayout } from '../payout-submit'
+import { AccountRequiresMemoError } from '@stellar/stellar-sdk'
 
 const DISTRIBUTOR = Keypair.random()
 const WRITER = Keypair.random().publicKey()
@@ -57,8 +58,8 @@ vi.mock('@stellar/stellar-sdk', async (importOriginal) => {
         balances: [{ asset_code: LUSD_CODE, asset_issuer: LUSD_ISSUER, balance: '1000' }],
       })
     }
-    submitTransaction(tx: unknown) {
-      return submitTransaction(tx)
+    submitTransaction(tx: unknown, opts?: unknown) {
+      return submitTransaction(tx, opts)
     }
   }
   return { ...actual, Horizon: { ...actual.Horizon, Server } }
@@ -151,5 +152,23 @@ describe('the bridge with Horizon down', () => {
     expect(res.status).toBe(200)
     expect(guard.confirmAction).toHaveBeenCalledWith('swap', FUNDING, 'c'.repeat(64))
     expect(guard.releaseAction).not.toHaveBeenCalled()
+  })
+})
+
+describe('a payout the SDK refuses before sending', () => {
+  // SEP-29: the SDK checks the destination's memo_required flag before the
+  // POST. A refusal there sent nothing, so it must release the guard, not be
+  // held as "may have landed" with a critical alert.
+  it('is a rejection, not an unknown outcome', async () => {
+    const out = await submitPayout(async () => {
+      throw new AccountRequiresMemoError('account requires memo', 'GDEST', 0)
+    }, 'd'.repeat(64))
+    expect(out.kind).toBe('rejected')
+  })
+
+  it('is not raised for the claimant\'s own account: the bridge skips the check', async () => {
+    submitTransaction.mockResolvedValue({ hash: 'e'.repeat(64) })
+    await cross()
+    expect(submitTransaction.mock.calls.at(-1)?.[1]).toEqual({ skipMemoRequiredCheck: true })
   })
 })
