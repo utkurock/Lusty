@@ -136,6 +136,15 @@ export async function buildSwapTx(
   source: string,
 ): Promise<{ xdr: string; hash: string }> {
   const account = await new Horizon.Server(HORIZON_URL).loadAccount(source)
+  // A prepare holds routing capacity for the book. An account that could not
+  // pay sendMax would hold it for nothing, so it is refused before the hold.
+  const { send } = swap.quote.route
+  const line = account.balances.find(
+    (b: any) => b.asset_code === send.code && b.asset_issuer === send.issuer,
+  ) as { balance?: string } | undefined
+  if (!(Number(line?.balance ?? 0) >= swap.sendMax)) {
+    throw new RouteRefused(`the account does not hold the ${swap.sendMax} ${send.code} this swap may spend`, 'unfunded')
+  }
   const tx = new TransactionBuilder(account, {
     fee: BASE_FEE,
     networkPassphrase: NETWORK_PASSPHRASE,

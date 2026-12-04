@@ -113,7 +113,25 @@ describe('prepare quotes, reserves and builds, or refuses before anything is sig
     const err = await prepareRoutedSwap({ address: WRITER, book: XLM, destAmount: 100, now: NOW }).catch((e) => e)
     expect(err).toBeInstanceOf(RoutedSwapRefused)
     expect(err.code).toBe('routing_cap')
-    expect(buildSwapTx).not.toHaveBeenCalled()
+    // Nothing beyond the swaps already out is held for the refused one.
+    expect(inFlight(XLM.symbol, NOW)).toBe(XLM.routedCapUsd - 50)
+  })
+
+  it('refuses an account that cannot pay, before holding any capacity', async () => {
+    vi.mocked(quoteRoute).mockResolvedValue(quote())
+    vi.mocked(buildSwapTx).mockRejectedValue(new RouteRefused('the account does not hold the USDC', 'unfunded'))
+    const err = await prepareRoutedSwap({ address: WRITER, book: XLM, destAmount: 100, now: NOW }).catch((e) => e)
+    expect(err).toBeInstanceOf(RoutedSwapRefused)
+    expect(err.code).toBe('unfunded')
+    expect(inFlight(XLM.symbol, NOW)).toBe(0)
+  })
+
+  it('holds one prepare per address: a new one replaces the last instead of stacking', async () => {
+    vi.mocked(quoteRoute).mockResolvedValue(quote())
+    await prepareRoutedSwap({ address: WRITER, book: XLM, destAmount: 100, now: NOW })
+    await prepareRoutedSwap({ address: WRITER, book: XLM, destAmount: 100, now: NOW })
+    await prepareRoutedSwap({ address: WRITER, book: XLM, destAmount: 100, now: NOW })
+    expect(inFlight(XLM.symbol, NOW)).toBe(100)
   })
 
   it('gives the capacity back if the transaction cannot be built', async () => {
@@ -215,14 +233,15 @@ describe('settle accepts only the transaction prepare built', () => {
 
   it('lets one transaction close one swap, settled one after the other', async () => {
     // Two prepares for one account in one second build the same transaction,
-    // so they share a hash; the ledger holds one fill, not two.
+    // so they share a hash; the ledger holds one fill, not two. The second
+    // prepare replaced the first, so only it can be settled.
     const first = await prepared()
     const second = await prepared()
-    const a = await settleRoutedSwap({ id: first.id, txHash: PREPARED_HASH, now: NOW, read: async () => ledgerOp() })
     const b = await settleRoutedSwap({ id: second.id, txHash: PREPARED_HASH, now: NOW, read: async () => ledgerOp() })
+    const a = await settleRoutedSwap({ id: first.id, txHash: PREPARED_HASH, now: NOW, read: async () => ledgerOp() })
 
-    expect(a.filled).toBe(true)
-    expect(b).toMatchObject({ filled: false, reason: expect.stringMatching(/already closed another swap/) })
+    expect(b.filled).toBe(true)
+    expect(a.filled).toBe(false)
     expect(fills()).toHaveLength(1)
     expect(inFlight(XLM.symbol, NOW)).toBe(0)
   })

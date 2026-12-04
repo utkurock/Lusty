@@ -136,20 +136,31 @@ export async function prepareRoutedSwap(params: {
     throw e
   }
 
+  // Built first: it reads the account and refuses one that cannot pay, so
+  // capacity is only ever held for a swap that could actually execute.
+  let built: { xdr: string; hash: string }
+  try {
+    built = await buildSwapTx(swap, address)
+  } catch (e) {
+    if (e instanceof RouteRefused) return refuse(e.code, e.message)
+    throw e
+  }
+
+  // One live prepare per address and book: a new one replaces the last, so
+  // repeating prepare never stacks holds on the same writer's behalf.
+  for (const [id, p] of pending) {
+    if (p.address === address && p.book === book.symbol) {
+      release(p.reserved)
+      pending.delete(id)
+    }
+  }
+
   // Both ends are dollars, so the receive amount is the USD the book carries.
   let reserved: Reserved
   try {
     reserved = reserve(book, destAmount, now)
   } catch (e) {
     if (e instanceof RoutingCapExceeded) return refuse('routing_cap', e.message)
-    throw e
-  }
-
-  let built: { xdr: string; hash: string }
-  try {
-    built = await buildSwapTx(swap, address)
-  } catch (e) {
-    release(reserved)
     throw e
   }
 

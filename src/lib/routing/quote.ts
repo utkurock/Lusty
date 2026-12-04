@@ -44,6 +44,8 @@ export type RouteRefusalCode =
   /** The reading is too old to stand behind. Re-quote; do not retry. */
   | 'stale_quote'
   | 'unreachable'
+  /** The writer's account does not hold what the swap would spend. */
+  | 'unfunded'
 
 export class RouteRefused extends Error {
   constructor(

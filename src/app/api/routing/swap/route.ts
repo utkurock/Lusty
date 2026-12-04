@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { requestedUnderlying } from '@/lib/assets'
 import { durableRateLimit } from '@/lib/rate-limit'
+import { getClientIp } from '@/lib/anti-spam'
 import { isValidStellarAddress } from '@/lib/utils'
 import { BodyTooLargeError, readJsonCapped } from '@/lib/request-body'
 import {
@@ -54,8 +55,16 @@ export async function POST(req: Request) {
     if (!isFinite(destAmount) || destAmount <= 0) {
       return NextResponse.json({ error: 'invalid destAmount' }, { status: 400 })
     }
-    // Each prepare holds routing capacity for up to two minutes, so this is
-    // what bounds one address's share of a book.
+    // Each prepare holds routing capacity for up to two minutes. One live hold
+    // per address (session.ts) and a funded account bound a writer's share;
+    // the per-client limit bounds how many addresses one client can use.
+    const ipRl = await durableRateLimit(`routing-prepare:ip:${getClientIp(req) ?? 'anon'}`, 3600_000, 40)
+    if (!ipRl.ok) {
+      return NextResponse.json(
+        { error: `rate limited — retry after ${ipRl.retryAfter}s` },
+        { status: 429 },
+      )
+    }
     const rl = await durableRateLimit(`routing-prepare:${body.address}`, 3600_000, 20)
     if (!rl.ok) {
       return NextResponse.json(
