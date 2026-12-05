@@ -19,7 +19,8 @@
         "max_position_put": "100000000000",
         "max_premium_bps": 2000
       },
-      "quoters": ["GC7Z4LVQCUOU7FMRBX4WOGANARQGM4SZTACKMSQSMGIOO4KEAASHLOTX"]
+      "quoters": ["GC7Z4LVQCUOU7FMRBX4WOGANARQGM4SZTACKMSQSMGIOO4KEAASHLOTX"],
+      "oracleHistory": { "servedSecs": 76551, "resolutionSecs": 300, "measuredAt": "2026-12-06T16:40:51Z" }
     },
     "BTC": {
       "vault": "CCE2WCB43ZGSWPLD3XRCECOYGXPBH5625RZZHJDHLQ4HD6YR35K2OYHQ",
@@ -38,7 +39,8 @@
         "max_position_put": "15000000000",
         "max_premium_bps": 2000
       },
-      "quoters": ["GC7Z4LVQCUOU7FMRBX4WOGANARQGM4SZTACKMSQSMGIOO4KEAASHLOTX"]
+      "quoters": ["GC7Z4LVQCUOU7FMRBX4WOGANARQGM4SZTACKMSQSMGIOO4KEAASHLOTX"],
+      "oracleHistory": { "servedSecs": 76555, "resolutionSecs": 300, "measuredAt": "2026-12-06T16:40:55Z" }
     }
   },
   "accounts": {

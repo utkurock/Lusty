@@ -47,6 +47,10 @@ import {
  * @property {Record<string, unknown>} config `config()` as the contract returns it
  * @property {Record<string, unknown>} limits `limits()` in the contract's own units
  * @property {string[]} quoters
+ * @property {{ servedSecs: number, resolutionSecs: number, measuredAt: string }} [oracleHistory]
+ *   how far back the book's feed served its records when last measured
+ *   (scripts/measure-oracle-history.mjs). Evidence, not state the chain holds,
+ *   so the drift comparison leaves it out.
  */
 
 /**

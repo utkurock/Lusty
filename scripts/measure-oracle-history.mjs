@@ -4,10 +4,10 @@
 //   node scripts/measure-oracle-history.mjs --oracle C… --feed XLM [--feed BTC]
 //   node scripts/measure-oracle-history.mjs --max-hours 96   look further back (default 72)
 //
-// Reads only: free simulations, nothing signed, no account needed. The result
-// is what an asset's `oracleHistorySecs` is declared from
-// (src/lib/assets/config.ts): write the measurement down with its date, the
-// oracle and the resolution, and declare a little under it, so the monitor's
+// Reads only: free simulations, nothing signed, no account needed. Each book's
+// reading is printed as an `oracleHistory` entry to record in the manifest
+// beside the book (release/<network>.json); an asset's `oracleHistorySecs`
+// (src/lib/assets/config.ts) is declared a little under it, so the monitor's
 // probe at the far end of the window (monitor/oracle-health) has a margin.
 
 import { readFileSync } from 'node:fs'
@@ -84,6 +84,10 @@ for (const { oracle, feed } of targets) {
           ? `— at least ${hours}h, the whole --max-hours range (${result.probes} reads)`
           : `— served ${hours}h back, gone at ${gone}h (${result.probes} reads)`),
     )
+    if (!result.capped) {
+      const entry = { servedSecs: nowSecs - oldest, resolutionSecs: resolution, measuredAt: iso(nowSecs) }
+      console.log(`  manifest: "oracleHistory": ${JSON.stringify(entry)}`)
+    }
   } catch (e) {
     failed = true
     console.error(`${label}: FAILED ${e?.message ?? e}`)
