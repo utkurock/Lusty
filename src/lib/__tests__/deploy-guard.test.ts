@@ -57,6 +57,9 @@ function release() {
           max_premium_bps: 2000,
         },
         quoters: [QUOTER],
+        oracleHistory: { servedSecs: 76_551, resolutionSecs: 300, measuredAt: '2026-12-05T11:00:00Z' } as
+          | { servedSecs: number; resolutionSecs: number; measuredAt: string }
+          | undefined,
       },
     },
     accounts: {
@@ -144,6 +147,16 @@ describe('the public-network deploy guard', () => {
     expect(refusals((r) => {
       r.desk.guardian = null
     })).toContainEqual(expect.stringContaining('guardian would be (unset)'))
+  })
+
+  it('refuses a book whose feed history was never measured', () => {
+    const missing = refusals((r) => {
+      delete r.manifest.books.BTC.oracleHistory
+    })
+    expect(missing).toEqual([expect.stringContaining('no measured oracle history for the BTC feed')])
+    expect(refusals((r) => {
+      r.manifest.books.BTC.oracleHistory = { servedSecs: 0, resolutionSecs: 300, measuredAt: '2026-12-05T11:00:00Z' }
+    })).toEqual([expect.stringContaining('no measured oracle history')])
   })
 
   it('refuses a limit a stroop away from the reviewed one', () => {

@@ -174,6 +174,18 @@ export function releaseRefusals({ manifest, network, symbol, wasmHash, desk, lim
     }
   }
 
+  // Whether an expired position can still settle at its price depends on how
+  // far back the feed serves its records, and the app declares that window per
+  // book (oracleHistorySecs). A book whose feed nobody has measured has no
+  // evidence behind that number, so it is not deployed.
+  const history = manifest.books[symbol].oracleHistory
+  if (!(history?.servedSecs > 0) || !(history?.resolutionSecs > 0) || !history?.measuredAt) {
+    out.push(
+      `the manifest records no measured oracle history for the ${symbol} feed; ` +
+        `run scripts/measure-oracle-history.mjs and record it before deploying`,
+    )
+  }
+
   const quoters = [...(desk?.quoters ?? [])].sort()
   if (JSON.stringify(quoters) !== JSON.stringify([...book.quoters].sort())) {
     out.push(`the quoter set would be ${quoters.join(', ') || '(empty)'}, the manifest's is ${book.quoters.join(', ')}`)
