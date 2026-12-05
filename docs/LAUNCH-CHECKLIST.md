@@ -43,6 +43,11 @@ while an item above it is open, except where an item says otherwise.
 - [ ] The public books are declared: XLM and BTC on Circle's USDC, the BTC asset chosen with its
   issuer flags recorded, the Reflector feeds, and starting limits. Evidence: `release/public.json`
   and `src/lib/assets/config.ts` (M2-02).
+- [ ] Each public feed's history window is measured with `scripts/measure-oracle-history.mjs`,
+  recorded as its book's `oracleHistory` in `release/public.json`, and declared under it as
+  `oracleHistorySecs`; until then the books stay gated and `deploy-vault` refuses them.
+  [`oracle-history-declared.test.ts`](../src/lib/__tests__/oracle-history-declared.test.ts),
+  [`deploy-guard.test.ts`](../src/lib/__tests__/deploy-guard.test.ts)
 - [x] `deploy-vault` refuses the public network unless the wasm is the reviewed hash, the admin,
   guardian and treasury are multisig with the documented thresholds, and the oracle is the
   manifest's. [`scripts/lib/deploy-guard.mjs`](../scripts/lib/deploy-guard.mjs),
