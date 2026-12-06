@@ -77,8 +77,8 @@ The testnet Reflector oracle carries BTC, ETH, USDT, XRP, SOL, USDC, ADA, AVAX, 
 MATIC, LINK, DAI, ATOM, XLM, UNI and EURC, all at 14 decimals on a 300-second grid with
 a ring buffer of history that has measured anywhere from 22 down to 12 hours. Confirm your
 symbol is listed before declaring it. Nothing else checks, and an unknown feed reads as a stale
-price, not a missing one. Declare the feed's measured window as `oracleHistorySecs`; a book with
-none is gated.
+price, not a missing one. Measure the feed's window with `node scripts/measure-oracle-history.mjs`
+and declare it, a little under the measurement, as `oracleHistorySecs`; a book with none is gated.
 
 ### How it is counted
 

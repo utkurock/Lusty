@@ -90,9 +90,14 @@ const DEFAULT_EXPIRIES: ExpiryParams = {
  * chain and written down with the measurement — and the monitor reads the
  * record at its far end on every run (oracle-health) in case the feed changes.
  *
- * Testnet, 2026-12-03, oracle CCYOZJCO…RN63, XLM and BTC feeds at a 300s
- * resolution: the record 11.75h back was served, the one 12h back was gone
- * (earlier, 20–22h). Declared at 11h to leave the probe and the sweep a margin.
+ * Measured with scripts/measure-oracle-history.mjs. Testnet, oracle
+ * CCYOZJCO…RN63, XLM and BTC feeds at a 300s resolution: on 2026-12-06 both
+ * served 21.30h back and were gone at 21.39h — 256 periods. On 2026-12-03 a
+ * single-record probe found the record 12h back missing, which a skipped
+ * period would also explain; until a reading that short is ruled out, the
+ * window is declared at 11h, under the shortest one ever seen. Declaring it
+ * shorter than the feed only pages early; declaring it longer would call
+ * positions settleable after their price is gone.
  *
  * The public network's feed has not been measured (decision D3 picks it), so
  * there it is null and the books stay gated until it is.
