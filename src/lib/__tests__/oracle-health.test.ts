@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { expiriesAtRisk, oracleHealthAlert, retentionEdge, type OracleReading } from '../monitor/oracle-health'
+import {
+  EDGE_HOLE_LOOKBACK,
+  expiriesAtRisk,
+  oracleHealthAlert,
+  reachesBack,
+  retentionEdge,
+  type OracleReading,
+} from '../monitor/oracle-health'
 import { REFLECTOR_MAX_STALENESS_SECS } from '../reflector'
 import { BTC, XLM } from '../assets'
 
@@ -182,5 +189,31 @@ describe('the retention probe', () => {
       r.edge = { at: retentionEdge(NOW, RESOLUTION, WINDOW_SECS), present: false }
     })
     expect(a?.title).toBe('BTC: oracle has stopped publishing')
+  })
+})
+
+describe('reachesBack', () => {
+  const at = new Date(NOW - 10 * 3600_000)
+  const step = RESOLUTION * 1000
+  // A feed whose buffer begins `oldest` ms ago, with the given periods skipped.
+  const feed = (oldestMs: number, skipped: number[] = []) => async (t: number) =>
+    t >= NOW - oldestMs && !skipped.includes(t) ? { price: 1, timestamp: t / 1000 } : null
+
+  it('reads one record when the edge is there', async () => {
+    const reads: number[] = []
+    const read = async (t: number) => (reads.push(t), feed(20 * 3600_000)(t))
+    expect(await reachesBack(at, RESOLUTION, read)).toBe(true)
+    expect(reads).toEqual([at.getTime()])
+  })
+
+  it('does not call a skipped period at the edge the end of the buffer', async () => {
+    expect(await reachesBack(at, RESOLUTION, feed(20 * 3600_000, [at.getTime()]))).toBe(true)
+  })
+
+  it('reports a buffer that really ends before the edge', async () => {
+    expect(await reachesBack(at, RESOLUTION, feed(9 * 3600_000))).toBe(false)
+    // Every period it looks at is past the end, however many it reads.
+    const skippedAll = Array.from({ length: EDGE_HOLE_LOOKBACK + 1 }, (_, k) => at.getTime() - k * step)
+    expect(await reachesBack(at, RESOLUTION, feed(20 * 3600_000, skippedAll))).toBe(false)
   })
 })

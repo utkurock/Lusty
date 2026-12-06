@@ -75,6 +75,28 @@ export function retentionEdge(now: number, resolutionSecs: number, windowSecs: n
   return new Date(now - (windowSecs - EDGE_MARGIN_RESOLUTIONS * resolutionSecs) * 1000)
 }
 
+// When the record at the edge is missing, this many older periods are read
+// too. A feed that skipped one period still holds the ones before it; a feed
+// whose buffer ends before the edge holds none of them.
+export const EDGE_HOLE_LOOKBACK = 3
+
+/**
+ * Whether the feed still reaches back to `at`: its record there, or, when that
+ * one period was skipped, any of the few before it. A lone hole at the edge is
+ * not the buffer ending, and reading it as such paged on a feed that kept twice
+ * the window. A hole at an expiry is a different alert (`expiriesAtRisk`).
+ */
+export async function reachesBack(
+  at: Date,
+  resolutionSecs: number,
+  read: (atMs: number) => Promise<unknown | null>,
+): Promise<boolean> {
+  for (let k = 0; k <= EDGE_HOLE_LOOKBACK; k++) {
+    if ((await read(at.getTime() - k * resolutionSecs * 1000)) !== null) return true
+  }
+  return false
+}
+
 /**
  * Expiries whose settlement price the oracle should already hold: the book's
  * grid points that have passed and are still inside the oracle's history
@@ -218,10 +240,10 @@ export async function checkOracleHealth(asset: UnderlyingAsset): Promise<Alert |
     const now = Date.now()
     const probed = expiriesAtRisk(asset, now)
     const edgeAt = retentionEdge(now, REFLECTOR_RESOLUTION_SECS, asset.oracleHistorySecs)
-    const [last, records, edgeRecord, exchange] = await Promise.all([
+    const [last, records, edgePresent, exchange] = await Promise.all([
       reflectorLastPriceRecord(asset),
       Promise.all(probed.map((d) => reflectorPriceAt(d.getTime(), asset))),
-      reflectorPriceAt(edgeAt.getTime(), asset),
+      reachesBack(edgeAt, REFLECTOR_RESOLUTION_SECS, (t) => reflectorPriceAt(t, asset)),
       // The exchange is a second opinion, not a dependency: without it the
       // staleness and the hole are still judged.
       fetchCloses('1m', 1, asset)
@@ -236,7 +258,7 @@ export async function checkOracleHealth(asset: UnderlyingAsset): Promise<Alert |
         probed,
         missing: probed.filter((_, i) => records[i] === null),
         exchange,
-        edge: { at: edgeAt, present: edgeRecord !== null },
+        edge: { at: edgeAt, present: edgePresent },
       },
       now,
     )
