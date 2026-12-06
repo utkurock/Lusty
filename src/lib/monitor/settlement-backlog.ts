@@ -1,5 +1,6 @@
 import type { UnderlyingAsset } from '@/lib/assets'
 import { scanForSettlement, positionKey, bookLabel, type SettlementCandidate } from '@/lib/settlement'
+import { settledBelow } from '@/lib/settlement-sweep'
 import { getRecordedPrice } from '@/lib/vault-contract'
 import { UNPRICED_RELEASE_SECS } from '@/lib/oracle-window'
 import type { Alert } from './notify'
@@ -121,18 +122,57 @@ export function backlogAlert(b: Backlog, now: Date = new Date()): Alert | null {
   }
 }
 
-/** Reads the book's backlog off the chain and describes it. */
+/** How many ids one monitor pass reads per book. */
+const SCAN_BUDGET = Number(process.env.MONITOR_BACKLOG_SCAN_IDS ?? 2000)
+
+/**
+ * Reads the book's backlog off the chain and describes it.
+ *
+ * Pages through the whole book from the sweep's low-water mark, the way the
+ * sweep does: one page used to be read from id 0, so every position past the
+ * first two hundred was invisible here however long it had waited. A pass that
+ * runs out of budget before the end says so rather than reporting a clean book.
+ */
 export async function checkSettlementBacklog(asset: UnderlyingAsset): Promise<Alert | null> {
   const unit = bookLabel(asset.symbol, asset.contracts.vault)
   try {
-    const scan = await scanForSettlement({ asset })
-    if (scan.candidates.length === 0) return null
+    const candidates: SettlementCandidate[] = []
+    let cursor: number | null = settledBelow(asset.contracts.vault)
+    let scanned = 0
+    let unexamined = 0
+    while (cursor !== null) {
+      if (scanned >= SCAN_BUDGET) break
+      const page = await scanForSettlement({ asset, from: cursor, limit: Math.min(200, SCAN_BUDGET - scanned) })
+      candidates.push(...page.candidates)
+      scanned += page.scanned
+      unexamined = page.unexamined
+      // A page that read nothing cannot move the cursor; stop rather than spin.
+      if (!(page.scanned > 0)) break
+      cursor = page.nextCursor ?? null
+    }
+    const short: Alert | null =
+      cursor !== null && unexamined > 0
+        ? {
+            severity: 'warning',
+            title: `${unit}: settlement backlog only partly read`,
+            message:
+              `The backlog check read ${scanned} position id(s) and stopped with ${unexamined} unread ` +
+              `(MONITOR_BACKLOG_SCAN_IDS=${SCAN_BUDGET}). Positions among them may be due and are not reported.`,
+            fields: [{ label: 'unexamined', value: String(unexamined) }],
+          }
+        : null
+    if (candidates.length === 0) return short
     const prices = new Map<number, PriceStatus>()
     // One read per expiry, not per position: the price belongs to the expiry.
-    for (const t of new Set(scan.candidates.map((c) => c.expiry.getTime()))) {
+    for (const t of new Set(candidates.map((c) => c.expiry.getTime()))) {
       prices.set(t, await getRecordedPrice(new Date(t), asset).catch(() => 'unknown' as const))
     }
-    return backlogAlert({ asset, candidates: scan.candidates, prices })
+    const alert = backlogAlert({ asset, candidates, prices })
+    if (alert && short) {
+      alert.message += ` ${short.message}`
+      alert.fields = [...(alert.fields ?? []), ...(short.fields ?? [])]
+    }
+    return alert ?? short
   } catch (e: any) {
     return {
       severity: 'critical',

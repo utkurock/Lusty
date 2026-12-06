@@ -93,6 +93,15 @@ const lowWater = new Map<string, number>()
 // floor once it has reached the end.
 const resume = new Map<string, number>()
 
+/**
+ * The lowest id the sweep has not seen settled for this instance, 0 until it
+ * has run. Below it every id is settled, so a reader looking for unsettled
+ * positions can start here instead of at zero.
+ */
+export function settledBelow(vault: string): number {
+  return lowWater.get(vault) ?? 0
+}
+
 /** Forget every book's low-water mark and resume point. Tests only. */
 export function resetSweepMemory(): void {
   lowWater.clear()

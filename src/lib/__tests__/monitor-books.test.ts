@@ -40,7 +40,7 @@ vi.mock('@/lib/vault-state', async (importOriginal) => {
 })
 vi.mock('@/lib/settlement', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../settlement')>()),
-  scanForSettlement: async () => ({ candidates: [], pastDeadline: [] }),
+  scanForSettlement: async () => ({ candidates: [], scanned: 0, nextCursor: null, unexamined: 0 }),
 }))
 // Not what this file is about; keep them quiet and off the network.
 vi.mock('@/lib/db', () => ({
