@@ -15,6 +15,10 @@ name: Backup settlement
 #   vars.BACKUP_SETTLE_EXTRA_VAULTS     retired instances still holding positions
 #   vars.BACKUP_SETTLE_GRACE_MINUTES    default 60
 #
+# The runner's resume point (the first position id per vault it has not seen
+# settled) is carried between runs in the Actions cache, so a pass reads from
+# there instead of from id 0. A cache miss only means one full walk.
+#
 # Without BACKUP_SETTLE_SECRET the run is a dry run: it lists what is due and
 # signs nothing. A run that fails to settle or read anything turns red.
 
@@ -44,8 +48,16 @@ jobs:
 
       - run: npm ci --ignore-scripts
 
+      - name: Restore the resume point
+        uses: actions/cache/restore@v4
+        with:
+          path: .backup-settle-cursor.json
+          key: backup-settle-cursor-${{ vars.STELLAR_NETWORK }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: backup-settle-cursor-${{ vars.STELLAR_NETWORK }}-
+
       - name: Settle what the primary left due
         env:
+          BACKUP_SETTLE_CURSOR_FILE: .backup-settle-cursor.json
           NEXT_PUBLIC_STELLAR_NETWORK: ${{ vars.STELLAR_NETWORK }}
           NEXT_PUBLIC_RPC_URL: ${{ vars.RPC_URL }}
           BACKUP_SETTLE_EXTRA_VAULTS: ${{ vars.BACKUP_SETTLE_EXTRA_VAULTS }}
@@ -59,3 +71,10 @@ jobs:
             echo "::warning::BACKUP_SETTLE_SECRET is not set; dry run only"
             node scripts/settle-due.mjs --dry-run
           fi
+
+      - name: Save the resume point
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .backup-settle-cursor.json
+          key: backup-settle-cursor-${{ vars.STELLAR_NETWORK }}-${{ github.run_id }}-${{ github.run_attempt }}

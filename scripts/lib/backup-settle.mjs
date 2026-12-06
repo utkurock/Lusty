@@ -17,6 +17,11 @@
 // missing trustline, a pool short — can still be settled at the right price
 // after the oracle has pruned it.
 //
+// Settled is final, so the backup remembers, per vault, the first id it has not
+// seen settled (`report.cursors`) and starts the next pass there instead of at
+// id 0. Below that id there is nothing left to settle; the walk from there to
+// the vault's next id is what grows with open positions, not with history.
+//
 // Pure: handed readers and writers, so the tests run it without a network.
 
 /** Expired, unsettled, and past the primary's grace. */
@@ -50,9 +55,10 @@ async function mapLimited(items, limit, fn) {
  * @param {number} io.nowSecs
  * @param {number} io.graceSecs
  * @param {number} [io.concurrency]
+ * @param {Record<string, number>} [io.from] per vault, the first id not known settled from an earlier pass
  */
 export async function runBackup(io) {
-  const report = { vaults: [], due: [], settled: [], failed: [], pricesRecorded: [], readErrors: [] }
+  const report = { vaults: [], due: [], settled: [], failed: [], pricesRecorded: [], readErrors: [], cursors: {} }
   for (const vault of io.vaults) {
     let count
     try {
@@ -61,7 +67,11 @@ export async function runBackup(io) {
       report.readErrors.push({ vault, error: e?.message ?? String(e) })
       continue
     }
-    const ids = Array.from({ length: count }, (_, i) => i)
+    // A remembered id past the vault's end belongs to something else (a stale
+    // or foreign record): walk the whole vault rather than trust it.
+    const remembered = Math.floor(Number(io.from?.[vault] ?? 0))
+    const from = Number.isFinite(remembered) && remembered >= 0 && remembered <= count ? remembered : 0
+    const ids = Array.from({ length: count - from }, (_, i) => from + i)
     const positions = await mapLimited(ids, io.concurrency ?? 8, async (id) => {
       try {
         return { id, position: await io.readPosition(vault, id) }
@@ -71,17 +81,26 @@ export async function runBackup(io) {
       }
     })
     const due = positions.filter((p) => p.position && isBackupDue(p.position, io.nowSecs, io.graceSecs))
-    report.vaults.push({ vault, positions: count, due: due.length })
+    report.vaults.push({ vault, positions: count, from, due: due.length })
+    const settledNow = new Set()
     for (const { id, position } of due) {
       report.due.push({ vault, id, expiry: Number(position.expiry) })
       if (!io.settle) continue
       try {
         const r = await io.settle(vault, id)
         report.settled.push({ vault, id, ...r })
+        settledNow.add(id)
       } catch (e) {
         report.failed.push({ vault, id, error: e?.message ?? String(e) })
       }
     }
+    // Stop at the first id that is open, unread, or failed to settle.
+    let cursor = from
+    for (const { id, position } of positions) {
+      if (!(position?.settled || settledNow.has(id))) break
+      cursor = id + 1
+    }
+    report.cursors[vault] = cursor
   }
 
   // Hold the price for every expiry whose settle failed, once per expiry.

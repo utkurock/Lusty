@@ -15,12 +15,17 @@
 // expired for BACKUP_SETTLE_GRACE_MINUTES (default 60): the primary sweeps
 // every fifteen minutes, so in the normal case it has settled everything first.
 //
+// BACKUP_SETTLE_CURSOR_FILE, when set, is where the runner keeps, per vault,
+// the first position id it has not seen settled. A pass starts there instead of
+// at id 0 and writes the file back; the workflow carries it from run to run in
+// the Actions cache. A missing or unreadable file means a full walk.
+//
 // Exit 0 when nothing failed, 1 when a settle or a read failed (the workflow
 // run turns red), 2 when it is not configured to run. On a clean run it pings
 // BACKUP_SETTLE_HEARTBEAT_URL if set, so a backup that has stopped running is
 // itself an alert.
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import {
   Account,
   BASE_FEE,
@@ -55,6 +60,17 @@ if (manifest.network !== NETWORK.name) {
 }
 const extra = (process.env.BACKUP_SETTLE_EXTRA_VAULTS ?? '').split(',').map((s) => s.trim()).filter(Boolean)
 const vaults = [...new Set([...Object.values(manifest.books).map((b) => b.vault), ...extra])]
+
+const cursorFile = process.env.BACKUP_SETTLE_CURSOR_FILE ?? ''
+let remembered = {}
+if (cursorFile) {
+  try {
+    const saved = JSON.parse(readFileSync(cursorFile, 'utf8'))
+    if (saved?.network === NETWORK.name && saved.cursors && typeof saved.cursors === 'object') remembered = saved.cursors
+  } catch {
+    // No file yet, or not ours: walk every vault from id 0.
+  }
+}
 
 const server = new rpc.Server(RPC_URL, { allowHttp: RPC_URL.startsWith('http://') })
 const signer = secret ? Keypair.fromSecret(secret) : null
@@ -100,6 +116,7 @@ const u64 = (v) => nativeToScVal(BigInt(v), { type: 'u64' })
 
 const report = await runBackup({
   vaults,
+  from: remembered,
   nextId: async (vault) => Number((await read(vault, 'stats')).next_id),
   readPosition: async (vault, id) => {
     const p = await read(vault, 'position', u64(id))
@@ -127,8 +144,13 @@ const report = await runBackup({
   graceSecs: graceMinutes * 60,
 })
 
+if (cursorFile) {
+  // Keep what an unreadable vault had; take what this pass learned for the rest.
+  writeFileSync(cursorFile, JSON.stringify({ network: NETWORK.name, cursors: { ...remembered, ...report.cursors } }) + '\n')
+}
+
 const short = (v) => `${v.slice(0, 6)}…${v.slice(-4)}`
-for (const v of report.vaults) console.log(`${short(v.vault)}: ${v.positions} positions, ${v.due} past grace`)
+for (const v of report.vaults) console.log(`${short(v.vault)}: ${v.positions} positions, read from #${v.from}, ${v.due} past grace`)
 for (const d of report.due) {
   const s = report.settled.find((x) => x.vault === d.vault && x.id === d.id)
   console.log(

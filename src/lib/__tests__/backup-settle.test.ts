@@ -110,4 +110,56 @@ describe('runBackup', () => {
     expect(r.readErrors.map((e: any) => e.vault)).toEqual(['CDOWN', V2])
     expect(r.settled.map((s: any) => s.vault)).toEqual([V1])
   })
+
+  it('remembers the first id not settled and starts the next pass there', async () => {
+    const books: Record<string, { settled: boolean; expiry: number }[]> = {
+      [V1]: [
+        { settled: true, expiry: NOW - 9 * HOUR },
+        { settled: false, expiry: NOW - 3 * HOUR },
+        { settled: false, expiry: NOW + HOUR },
+        { settled: true, expiry: NOW - 2 * HOUR },
+      ],
+    }
+    const w = world(books)
+    const first = await runBackup(w.io)
+    // #1 settled in this pass, so the walk stops at #2, still open.
+    expect(first.cursors).toEqual({ [V1]: 2 })
+
+    const read = vi.fn(async (v: string, id: number) => books[v][id])
+    const second = await runBackup({ ...w.io, readPosition: read, from: first.cursors })
+    expect(read.mock.calls.map(([, id]) => id)).toEqual([2, 3])
+    expect(second.vaults).toMatchObject([{ from: 2 }])
+    expect(second.cursors).toEqual({ [V1]: 2 })
+  })
+
+  it('does not move the cursor past a position it could not read or settle', async () => {
+    const w = world({
+      [V1]: [
+        { settled: false, expiry: NOW - 3 * HOUR },
+        { settled: true, expiry: NOW - 3 * HOUR },
+      ],
+    })
+    w.io.settle = vi.fn(async () => {
+      throw new Error('Error(Contract, #10)')
+    }) as any
+    expect((await runBackup(w.io)).cursors).toEqual({ [V1]: 0 })
+
+    const unreadable = await runBackup({
+      ...world({ [V1]: [{ settled: true, expiry: NOW - 3 * HOUR }, { settled: true, expiry: NOW }] }).io,
+      readPosition: async (_v: string, id: number) => {
+        if (id === 0) throw new Error('simulation failed')
+        return { settled: true, expiry: NOW }
+      },
+    })
+    expect(unreadable.cursors).toEqual({ [V1]: 0 })
+  })
+
+  it('walks the whole vault when the remembered id is past its end or not a number', async () => {
+    for (const bad of [5, -1, Number.NaN]) {
+      const w = world({ [V1]: [{ settled: false, expiry: NOW - 3 * HOUR }] })
+      const r = await runBackup({ ...w.io, from: { [V1]: bad } })
+      expect(r.vaults).toMatchObject([{ from: 0 }])
+      expect(w.settle).toHaveBeenCalledWith(V1, 0)
+    }
+  })
 })
