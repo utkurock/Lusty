@@ -79,6 +79,26 @@ const DEFAULT_EXPIRIES: ExpiryParams = {
   tenorDays: 7,
 }
 
+/**
+ * How long the Reflector feeds keep a period record on this network.
+ *
+ * Reflector keeps a ring buffer, not a history: past this, `price(asset, t)`
+ * for an expiry returns nothing and a position settles only at a price written
+ * on chain while the feed still had it (lib/oracle-window). Every judgement of
+ * whether an expired position is still settleable at its price, and every
+ * alert threshold built on that, reads this number, so it is measured on
+ * chain and written down with the measurement — and the monitor reads the
+ * record at its far end on every run (oracle-health) in case the feed changes.
+ *
+ * Testnet, 2026-12-03, oracle CCYOZJCO…RN63, XLM and BTC feeds at a 300s
+ * resolution: the record 11.75h back was served, the one 12h back was gone
+ * (earlier, 20–22h). Declared at 11h to leave the probe and the sweep a margin.
+ *
+ * The public network's feed has not been measured (decision D3 picks it), so
+ * there it is null and the books stay gated until it is.
+ */
+const REFLECTOR_HISTORY_SECS: number | null = IS_TESTNET ? 11 * 60 * 60 : null
+
 export const DECLARATIONS: AssetDeclaration[] = [
   {
     symbol: 'XLM',
@@ -96,6 +116,7 @@ export const DECLARATIONS: AssetDeclaration[] = [
     },
     cash: CASH,
     feedSymbol: { env: 'REFLECTOR_FEED_SYMBOL', fallback: 'XLM' },
+    oracleHistorySecs: REFLECTOR_HISTORY_SECS,
     binanceSymbol: 'XLMUSDT',
     coingeckoId: 'stellar',
     bitstampPair: 'xlmusd',
@@ -139,6 +160,7 @@ export const DECLARATIONS: AssetDeclaration[] = [
     },
     cash: CASH,
     feedSymbol: { env: 'REFLECTOR_FEED_SYMBOL_BTC', fallback: 'BTC' },
+    oracleHistorySecs: REFLECTOR_HISTORY_SECS,
     binanceSymbol: 'BTCUSDT',
     coingeckoId: 'bitcoin',
     bitstampPair: 'btcusd',
@@ -204,6 +226,7 @@ export const DECLARATIONS: AssetDeclaration[] = [
     },
     cash: CASH,
     feedSymbol: { env: 'REFLECTOR_FEED_SYMBOL_ETH', fallback: 'ETH' },
+    oracleHistorySecs: REFLECTOR_HISTORY_SECS,
     binanceSymbol: 'ETHUSDT',
     coingeckoId: 'ethereum',
     bitstampPair: 'ethusd',

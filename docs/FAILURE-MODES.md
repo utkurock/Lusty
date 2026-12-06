@@ -59,7 +59,8 @@ thirty days after expiry. The collateral never stays locked.
 The runner is a fee payer. `SETTLE_RUNNER_SECRET` has no standing with the
 contract, and `settle` takes no authorization, so the runner being down
 changes when positions settle, never how. The risk it leaves is time: the
-oracle keeps 24 hours of history, and a position settled after that cannot be
+oracle keeps only hours of history (each asset's measured `oracleHistorySecs`,
+11h on testnet), and a position settled after that cannot be
 priced from the oracle any more. A run that comes back late still reaches the
 positions inside their window first (`prioritize`), and the ones past it fail
 as permanent, which is the case that needs a person.

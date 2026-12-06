@@ -261,7 +261,7 @@ async function readPastWindowPrices(
   const wanted = new Map<string, { asset: UnderlyingAsset; expiry: Date }>()
   for (const { asset, positions } of books) {
     for (const p of positions) {
-      if (p.settled || p.expiry > now || withinOracleWindow(p.expiry, now)) continue
+      if (p.settled || p.expiry > now || withinOracleWindow(p.expiry, asset, now)) continue
       wanted.set(pastWindowKey(asset, p.expiry), { asset, expiry: p.expiry })
     }
   }

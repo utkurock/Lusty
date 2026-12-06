@@ -21,6 +21,8 @@ import {
   enabledUnderlyings,
   displayDecimalsOf,
   logoOf,
+  resolveUnderlying,
+  underlying,
   type UnderlyingSymbol,
 } from '@/lib/assets'
 import { withinOracleWindow, type PastWindow } from '@/lib/oracle-window'
@@ -247,6 +249,7 @@ function ExposurePanel({
 }) {
   const buckets = portfolio.byExpiry
   if (buckets.length === 0) return null
+  const book = underlying(symbol)
 
   return (
     <Panel
@@ -284,7 +287,7 @@ function ExposurePanel({
             const due = b.awaitingSettlement > 0 && b.awaitingSettlement === b.positions
             // Same distinction the position rows make: a bucket whose expiry
             // is past the oracle's history window is not waiting for anything.
-            const closed = due && !withinOracleWindow(new Date(b.expiryIso))
+            const closed = due && !withinOracleWindow(new Date(b.expiryIso), book)
 
             return (
               <div
@@ -418,12 +421,18 @@ function Settlement({ position }: { position: Position }) {
  * position it said nothing about is unknown rather than assumed lost.
  */
 function pastWindowOf(p: Position): PastWindow | null {
+  const asset = resolveUnderlying(p.asset)
   if (
     p.settled ||
     p.expiryIso === null ||
     !isExpired(p.expiryIso) ||
-    withinOracleWindow(new Date(p.expiryIso))
+    // A book this build does not declare has no window to judge by; say
+    // only what the server said.
+    !asset
   ) {
+    return p.settled ? null : (p.pastWindow ?? null)
+  }
+  if (withinOracleWindow(new Date(p.expiryIso), asset)) {
     return null
   }
   return p.pastWindow ?? { price: 'unknown', releaseAt: null }

@@ -144,7 +144,8 @@ stellar contract invoke \
 The six settlements in [`TESTNET-EVIDENCE.md`](./TESTNET-EVIDENCE.md) were sent this way by
 an account unrelated to the writer, quoter, admin and treasury.
 
-**The deadline.** Reflector keeps about 24 hours of history; after that a position cannot
+**The deadline.** Reflector keeps hours of history (the asset's `oracleHistorySecs`, 11h on
+testnet); after that a position cannot
 be priced at its expiry and will not settle. `read.mjs` shows the expiry, and the sweep
 reports such positions as stranded.
 

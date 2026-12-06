@@ -20,6 +20,7 @@ function declaration(
     contracts: { vault: VAULT, token: TOKEN },
     cash: CASH,
     feedSymbol: 'ZZZ',
+    oracleHistorySecs: 11 * 3600,
     binanceSymbol: 'ZZZUSDT',
     coingeckoId: 'test-underlying',
     bitstampPair: 'xlmusd',
@@ -76,6 +77,18 @@ describe('what is absent is unconfigured, what is wrong is invalid', () => {
     ).issues
     expect(malformed).toHaveLength(1)
     expect(malformed[0]).toMatchObject({ kind: 'invalid', field: 'contracts.vault' })
+  })
+
+  it('gates a book whose oracle history window has not been measured on this network', () => {
+    const unmeasured = declare(declaration({ oracleHistorySecs: null }))
+    expect(unmeasured.enabled).toBe(false)
+    expect(unmeasured.oracleHistorySecs).toBe(0)
+    expect(unmeasured.issues).toEqual([
+      expect.objectContaining({ kind: 'unconfigured', field: 'oracleHistorySecs' }),
+    ])
+    expect(declare(declaration({ oracleHistorySecs: -60 })).issues).toEqual([
+      expect.objectContaining({ kind: 'invalid', field: 'oracleHistorySecs' }),
+    ])
   })
 
   it('says the same about an anchor that is missing versus misspelled', () => {

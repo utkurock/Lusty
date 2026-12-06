@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { backlogAlert, type Backlog } from '../monitor/settlement-backlog'
-import { ORACLE_HISTORY_SECS, UNPRICED_RELEASE_SECS } from '../oracle-window'
+import { UNPRICED_RELEASE_SECS } from '../oracle-window'
 import type { SettlementCandidate } from '../settlement'
 import { XLM } from '../assets'
 
@@ -12,7 +12,7 @@ import { XLM } from '../assets'
 
 const NOW = new Date(Date.UTC(2026, 10, 22, 12, 0, 0))
 const H = 3_600_000
-const WINDOW = ORACLE_HISTORY_SECS * 1000
+const WINDOW = XLM.oracleHistorySecs * 1000
 
 const candidate = (id: number, expiry: Date): SettlementCandidate => {
   const settleBy = new Date(expiry.getTime() + WINDOW)
@@ -79,7 +79,7 @@ describe('backlogAlert', () => {
   it("counts down to the oracle window for a due position, and says what happens after it", () => {
     const a = backlogAlert(backlog([candidate(1, FRESH)], { [FRESH.getTime()]: 'unrecorded' }), NOW)!
     expect(a.severity).toBe('warning')
-    expect(a.fields).toContainEqual({ label: 'hours_to_deadline', value: '22.0' })
+    expect(a.fields).toContainEqual({ label: 'hours_to_deadline', value: ((WINDOW - 2 * H) / H).toFixed(1) })
     expect(a.message).toContain('released unassigned thirty days after expiry')
     expect(a.message).not.toMatch(/locked/)
   })

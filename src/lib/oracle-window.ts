@@ -13,15 +13,22 @@
  * releases the collateral to its owner as kept, assigned or not. A v4 instance
  * has neither, and its collateral stays escrowed for good.
  *
- * Measured against the live testnet feed: the reading 20h back was still
- * served, the one 22h back was gone.
+ * How long the buffer reaches back is the feed's, per network, and measured:
+ * each asset declares it as `oracleHistorySecs` (lib/assets/config).
  *
  * This lives alone in a leaf module because both sides of the app need it and
  * only one of them can afford the settlement runner's imports. The server uses
  * it to decide what to attempt; the dashboard uses it to stop describing a
  * position nobody can close as one that is about to be closed.
  */
-export const ORACLE_HISTORY_SECS = 24 * 60 * 60
+export interface OracleWindowed {
+  oracleHistorySecs: number
+}
+
+/** The last moment the asset's feed still prices this expiry. */
+export function settleBy(expiry: Date, asset: OracleWindowed): Date {
+  return new Date(expiry.getTime() + asset.oracleHistorySecs * 1000)
+}
 
 /**
  * How long after expiry a v5+ instance keeps refusing to settle a position with
@@ -59,6 +66,6 @@ export function pastWindow(expiry: Date, price: PastWindowPrice): PastWindow {
 }
 
 /** Whether the oracle can still price this expiry. */
-export function withinOracleWindow(expiry: Date, now: Date = new Date()): boolean {
-  return now.getTime() <= expiry.getTime() + ORACLE_HISTORY_SECS * 1000
+export function withinOracleWindow(expiry: Date, asset: OracleWindowed, now: Date = new Date()): boolean {
+  return now.getTime() <= settleBy(expiry, asset).getTime()
 }

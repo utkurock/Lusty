@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ORACLE_HISTORY_SECS } from '../oracle-window'
 
 // The runner heartbeat.
 // =====================
@@ -26,7 +25,7 @@ vi.mock('@/lib/db', () => ({
   }),
 }))
 
-const { recordRunEnd, recordRunStart, runnerHealthAlert, checkRunnerHealth } = await import(
+const { criticalAfterMs, recordRunEnd, recordRunStart, runnerHealthAlert, checkRunnerHealth } = await import(
   '../monitor/runner-watch'
 )
 
@@ -79,11 +78,19 @@ describe('runnerHealthAlert', () => {
     expect(late?.title).toBe('Settlement runner is late')
 
     const stopped = alertOf((s) => {
-      s.lastFinishedAt = new Date(NOW - (ORACLE_HISTORY_SECS * 1000) / 4 - 1)
+      s.lastFinishedAt = new Date(NOW - criticalAfterMs() - 1)
     })
     expect(stopped?.severity).toBe('critical')
     expect(stopped?.title).toBe('Settlement runner has stopped')
     expect(stopped?.message).toContain('permissionless')
+  })
+
+  it('takes a quarter of the shortest measured oracle window among the books it settles', () => {
+    const h = 3600
+    expect(criticalAfterMs([{ oracleHistorySecs: 24 * h }, { oracleHistorySecs: 8 * h }])).toBe(2 * h * 1000)
+    // A book with no measured window does not shorten it to nothing.
+    expect(criticalAfterMs([{ oracleHistorySecs: 0 }, { oracleHistorySecs: 12 * h }])).toBe(3 * h * 1000)
+    expect(criticalAfterMs()).toBeGreaterThan(0)
   })
 
   // A row opened and never closed is the shape a process that died mid-sweep

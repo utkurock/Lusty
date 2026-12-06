@@ -192,7 +192,8 @@ per race, inside contract caps that hold regardless.
 Settlement reads Reflector at the expiry timestamp, not when `settle` is called,
 so a covered-call writer cannot wait for spot to dip below the strike and claim
 "kept". A missing feed, or one over an hour stale, fails closed. Reflector keeps
-only about a day of history, so a late settlement finds the reading gone
+only hours of history (each asset declares the window measured for its feed,
+`oracleHistorySecs`), so a late settlement finds the reading gone
 ([§6](#6-settlement)).
 
 Since v4 a feed outage splits the legs:

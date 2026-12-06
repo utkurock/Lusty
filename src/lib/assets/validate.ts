@@ -279,6 +279,17 @@ export function validateAsset(a: ResolvedAsset): AssetIssue[] {
     'one position\'s cash could not be routed without exceeding the routing bound'
   )
 
+  // Without a measured window nothing can say whether an expired position is
+  // still settleable at its price, so the book is not served on this network.
+  if (a.oracleHistorySecs === 0) {
+    issues.missing(
+      'oracleHistorySecs',
+      'the oracle feed\'s history window has not been measured on this network'
+    )
+  } else {
+    issues.positive('oracleHistorySecs', a.oracleHistorySecs)
+  }
+
   // The record of the instance's own limits. Whether it matches the instance
   // is lib/vault-limits' question and needs the network; that it is a usable
   // set of numbers is this one's.

@@ -75,8 +75,10 @@ the treasury can hold each new asset's receivable before its first expiry.
 
 The testnet Reflector oracle carries BTC, ETH, USDT, XRP, SOL, USDC, ADA, AVAX, DOT,
 MATIC, LINK, DAI, ATOM, XLM, UNI and EURC, all at 14 decimals on a 300-second grid with
-about 24 hours of history. Confirm your symbol is listed before declaring it. Nothing else
-checks, and an unknown feed reads as a stale price, not a missing one.
+a ring buffer of history that has measured anywhere from 22 down to 12 hours. Confirm your
+symbol is listed before declaring it. Nothing else checks, and an unknown feed reads as a stale
+price, not a missing one. Declare the feed's measured window as `oracleHistorySecs`; a book with
+none is gated.
 
 ### How it is counted
 

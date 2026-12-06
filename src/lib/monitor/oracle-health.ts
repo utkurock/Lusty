@@ -6,7 +6,6 @@ import {
   type ReflectorPrice,
 } from '@/lib/reflector'
 import { upcomingExpiryDates } from '@/lib/expiries'
-import { ORACLE_HISTORY_SECS } from '@/lib/oracle-window'
 import type { UnderlyingAsset } from '@/lib/assets'
 import { fetchCloses } from './klines'
 import type { Alert } from './notify'
@@ -31,9 +30,9 @@ import type { Alert } from './notify'
  *     is the market's price, and the vault pays real money against it. So it is
  *     compared with the exchange, and a gap beyond the configured band is
  *     reported whatever the feed's own timestamps say.
- *   • It keeps less history than the app assumes. ORACLE_HISTORY_SECS is a
- *     constant, measured once against one feed, and every judgement of whether
- *     an expired position can still be settled at its price rests on it. The
+ *   • It keeps less history than the app assumes. The asset's
+ *     `oracleHistorySecs` is measured, not read live, and every judgement of
+ *     whether an expired position can still be settled at its price rests on it. The
  *     feed's real retention is its own and can change. So the record at the
  *     far end of that window is read on every run, and its absence is
  *     reported: past that point a position the app calls settleable has
@@ -72,7 +71,7 @@ export interface OracleReading {
 }
 
 /** The period the retention probe reads: just inside the assumed window. */
-export function retentionEdge(now: number, resolutionSecs: number, windowSecs: number = ORACLE_HISTORY_SECS): Date {
+export function retentionEdge(now: number, resolutionSecs: number, windowSecs: number): Date {
   return new Date(now - (windowSecs - EDGE_MARGIN_RESOLUTIONS * resolutionSecs) * 1000)
 }
 
@@ -85,7 +84,7 @@ export function retentionEdge(now: number, resolutionSecs: number, windowSecs: n
 export function expiriesAtRisk(
   asset: UnderlyingAsset,
   now: number = Date.now(),
-  windowSecs: number = ORACLE_HISTORY_SECS,
+  windowSecs: number = asset.oracleHistorySecs,
 ): Date[] {
   const front = upcomingExpiryDates(new Date(now), asset.expiry)[0]
   if (!front) return []
@@ -181,16 +180,16 @@ export function oracleHealthAlert(
   // Judged only once the feed is known to be publishing: a feed that stopped a
   // day ago has no record at the edge either, and that is the alert above.
   if (r.edge && !r.edge.present) {
-    const hours = (ORACLE_HISTORY_SECS / 3600).toFixed(0)
+    const hours = +(asset.oracleHistorySecs / 3600).toFixed(2)
     return {
       severity: 'critical',
       title: `${unit}: oracle keeps less history than the app assumes`,
       message:
         `The ${feed} feed has no record for ${r.edge.at.toISOString()}, inside the ${hours}h ` +
-        `history window the settlement runner and the monitor assume (ORACLE_HISTORY_SECS). ` +
+        `history window the settlement runner and the monitor assume (${unit}'s oracleHistorySecs). ` +
         `A position expired that long ago and not yet priced on chain can no longer settle at its ` +
         `expiry's price, though the app still treats it as settleable. Record each expiry's price ` +
-        `(record_price) as soon as it passes, and set the window to what the feed really keeps.`,
+        `(record_price) as soon as it passes, and declare the window the feed really keeps.`,
       fields: [...fields, { label: 'edge_probed', value: r.edge.at.toISOString() }],
     }
   }
@@ -218,7 +217,7 @@ export async function checkOracleHealth(asset: UnderlyingAsset): Promise<Alert |
   try {
     const now = Date.now()
     const probed = expiriesAtRisk(asset, now)
-    const edgeAt = retentionEdge(now, REFLECTOR_RESOLUTION_SECS)
+    const edgeAt = retentionEdge(now, REFLECTOR_RESOLUTION_SECS, asset.oracleHistorySecs)
     const [last, records, edgeRecord, exchange] = await Promise.all([
       reflectorLastPriceRecord(asset),
       Promise.all(probed.map((d) => reflectorPriceAt(d.getTime(), asset))),

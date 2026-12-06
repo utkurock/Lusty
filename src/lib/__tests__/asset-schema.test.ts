@@ -41,6 +41,7 @@ function declaration(
     contracts: { vault: VAULT, token: TOKEN },
     cash: CASH,
     feedSymbol: 'ZZZ',
+    oracleHistorySecs: 11 * 3600,
     binanceSymbol: 'ZZZUSDT',
     coingeckoId: 'test-underlying',
     bitstampPair: 'xlmusd',

@@ -45,12 +45,13 @@ const CRON_SECRET = process.env.CRON_SECRET ?? ''
  *
  * What does not follow, and what an earlier version of this comment claimed, is
  * that the sweep never running is equally harmless. Settlement is priced at the
- * oracle's reading for the expiry timestamp and Reflector keeps roughly a day
- * of history; after that the contract can no longer obtain the price, fails
- * closed, and the collateral stays escrowed with nothing able to release it —
+ * oracle's reading for the expiry timestamp and Reflector keeps only hours of
+ * history (each asset's measured `oracleHistorySecs`); after that the contract
+ * can no longer obtain the price, fails closed, and the collateral stays
+ * escrowed with nothing able to release it —
  * there is no admin override and no upgrade entrypoint. Permissionless
  * settlement means anyone may close a position in time; it does not mean the
- * closing is optional. See ORACLE_HISTORY_SECS in lib/settlement.ts.
+ * closing is optional. See lib/oracle-window.
  *
  * `?dryRun=1` runs the scan and returns what it would settle without signing
  * anything. It needs no runner key, which makes it the safe way to check the

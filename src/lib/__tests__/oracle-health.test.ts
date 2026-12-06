@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { expiriesAtRisk, oracleHealthAlert, retentionEdge, type OracleReading } from '../monitor/oracle-health'
-import { ORACLE_HISTORY_SECS } from '../oracle-window'
 import { REFLECTOR_MAX_STALENESS_SECS } from '../reflector'
 import { BTC, XLM } from '../assets'
+
+const WINDOW_SECS = XLM.oracleHistorySecs
 
 // The feed's own health.
 // ======================
@@ -19,7 +20,7 @@ const healthy = (): OracleReading => ({
   probed: [],
   missing: [],
   exchange: 100_000,
-  edge: { at: retentionEdge(NOW, RESOLUTION), present: true },
+  edge: { at: retentionEdge(NOW, RESOLUTION, WINDOW_SECS), present: true },
 })
 
 const alertOf = (mutate: (r: OracleReading) => void = () => {}, asset = BTC) => {
@@ -33,7 +34,7 @@ describe('expiriesAtRisk', () => {
     const at = expiriesAtRisk(BTC, NOW)
     for (const d of at) {
       expect(d.getTime()).toBeLessThanOrEqual(NOW)
-      expect(d.getTime()).toBeGreaterThan(NOW - ORACLE_HISTORY_SECS * 1000)
+      expect(d.getTime()).toBeGreaterThan(NOW - BTC.oracleHistorySecs * 1000)
     }
   })
 
@@ -163,22 +164,22 @@ describe('oracleHealthAlert', () => {
 
 describe('the retention probe', () => {
   it('reads two resolutions inside the assumed window', () => {
-    expect(NOW - retentionEdge(NOW, RESOLUTION).getTime()).toBe((ORACLE_HISTORY_SECS - 2 * RESOLUTION) * 1000)
+    expect(NOW - retentionEdge(NOW, RESOLUTION, WINDOW_SECS).getTime()).toBe((WINDOW_SECS - 2 * RESOLUTION) * 1000)
   })
 
   it('pages when the feed no longer holds the record at the far end of the window', () => {
     const a = alertOf((r) => {
-      r.edge = { at: retentionEdge(NOW, RESOLUTION), present: false }
+      r.edge = { at: retentionEdge(NOW, RESOLUTION, WINDOW_SECS), present: false }
     })
     expect(a?.severity).toBe('critical')
     expect(a?.title).toBe('BTC: oracle keeps less history than the app assumes')
-    expect(a?.message).toContain('ORACLE_HISTORY_SECS')
+    expect(a?.message).toContain('oracleHistorySecs')
   })
 
   it('leaves a feed that has stopped publishing to the staleness alert', () => {
     const a = alertOf((r) => {
       r.last = { price: 100_000, timestamp: Math.floor(NOW / 1000) - REFLECTOR_MAX_STALENESS_SECS - 1 }
-      r.edge = { at: retentionEdge(NOW, RESOLUTION), present: false }
+      r.edge = { at: retentionEdge(NOW, RESOLUTION, WINDOW_SECS), present: false }
     })
     expect(a?.title).toBe('BTC: oracle has stopped publishing')
   })

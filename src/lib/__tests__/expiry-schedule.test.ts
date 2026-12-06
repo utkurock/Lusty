@@ -35,6 +35,7 @@ function book(symbol: string, expiry: ExpiryParams) {
     contracts: { vault: VAULT, token: TOKEN },
     cash: CASH,
     feedSymbol: symbol,
+    oracleHistorySecs: 11 * 3600,
     binanceSymbol: `${symbol}USDT`,
     coingeckoId: symbol.toLowerCase(),
     bitstampPair: `${symbol.toLowerCase()}usd`,

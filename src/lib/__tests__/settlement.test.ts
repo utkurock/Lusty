@@ -18,9 +18,10 @@ import {
   prioritize,
   resetSettlementMemory,
   DEFAULT_SCAN_LIMIT,
-  ORACLE_HISTORY_SECS,
 } from '../settlement'
 import { XLM } from '../assets'
+
+const ORACLE_HISTORY_SECS = XLM.oracleHistorySecs
 
 const NOW = new Date('2026-08-01T12:00:00Z')
 const day = 86_400_000

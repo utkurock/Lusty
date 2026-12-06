@@ -223,9 +223,11 @@ curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://<host>/api/cron/settle
 curl -fsS -H "Authorization: Bearer $CRON_SECRET" "https://<host>/api/cron/settle?dryRun=1"  # scan only, signs nothing
 ```
 
-**Settlement has a deadline, and it is about a day.** `settle(id)` prices the
-position at the oracle's reading for its expiry timestamp; Reflector keeps
-around 24 hours of history (measured on testnet: present at 20h, gone at 22h). Once that reading is pruned the contract fails closed, and since
+**Settlement has a deadline, and it is hours.** `settle(id)` prices the
+position at the oracle's reading for its expiry timestamp; Reflector keeps a
+ring buffer of history (measured on testnet on 2026-12-03: present at 11.75h,
+gone at 12h; earlier 20–22h), declared per asset as `oracleHistorySecs`. Once
+that reading is pruned the contract fails closed, and since
 there is no admin override and no upgrade entrypoint, the collateral stays
 escrowed. `settle` being permissionless means anyone may close a position in
 time — it

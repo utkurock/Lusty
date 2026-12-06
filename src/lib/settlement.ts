@@ -1,5 +1,5 @@
 import { Keypair } from '@stellar/stellar-sdk'
-import { ORACLE_HISTORY_SECS } from './oracle-window'
+import { settleBy as oracleSettleBy } from './oracle-window'
 import {
   settleableUnderlying,
   settlementBookByVault,
@@ -45,10 +45,9 @@ export const DEFAULT_SETTLE_LIMIT = 25
  */
 export const DEFAULT_SWEEP_SCAN_LIMIT = 2000
 
-// The settle-by deadline is defined in lib/oracle-window, which the dashboard
-// imports too — the runner and the screen must not disagree about which
-// positions are still closeable.
-export { ORACLE_HISTORY_SECS }
+// The settle-by deadline is defined in lib/oracle-window, from the asset's own
+// measured window, which the dashboard reads too — the runner and the screen
+// must not disagree about which positions are still closeable.
 
 /**
  * Identity of a position, which is the pair and not the id.
@@ -162,7 +161,7 @@ export async function scanForSettlement(opts: {
       if (p.settled) continue
       if (firstOpen === null) firstOpen = id
       if (p.expiry.getTime() > now.getTime()) continue
-      const settleBy = new Date(p.expiry.getTime() + ORACLE_HISTORY_SECS * 1000)
+      const settleBy = oracleSettleBy(p.expiry, asset)
       const pastDeadline = now.getTime() > settleBy.getTime()
       if (pastDeadline) stranded.push(p.id)
       candidates.push({

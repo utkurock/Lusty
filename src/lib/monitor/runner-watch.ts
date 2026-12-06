@@ -1,5 +1,5 @@
 import { ensureSchema, getPool } from '@/lib/db'
-import { ORACLE_HISTORY_SECS } from '@/lib/oracle-window'
+import { settlementBooks } from '@/lib/assets'
 import type { Alert } from './notify'
 
 /**
@@ -85,15 +85,22 @@ export interface RunnerState {
 const INTERVAL_MS = Number(process.env.SETTLE_SWEEP_INTERVAL_MS ?? 15 * 60_000)
 // Missing one run is a slow run; missing two is a runner that is not running.
 const TOLERANCE = Number(process.env.MONITOR_RUNNER_TOLERANCE ?? 2)
-// Past this much of the oracle's history window, a position that expires now
-// has lost a serious share of the time it has to be settled in.
-const CRITICAL_MS = (ORACLE_HISTORY_SECS * 1000) / 4
+/**
+ * Past this much of the oracle's history window, a position that expires now
+ * has lost a serious share of the time it has to be settled in. One runner
+ * settles every book, so the shortest window any of them has decides it.
+ */
+export function criticalAfterMs(books: { oracleHistorySecs: number }[] = settlementBooks()): number {
+  const windows = books.map((b) => b.oracleHistorySecs).filter((s) => s > 0)
+  return windows.length === 0 ? 0 : (Math.min(...windows) * 1000) / 4
+}
 
 /** The alert for a runner's state, or null when it is keeping up. Pure. */
 export function runnerHealthAlert(
   state: RunnerState,
   now: number = Date.now(),
   intervalMs: number = INTERVAL_MS,
+  criticalMs: number = criticalAfterMs(),
 ): Alert | null {
   const minutes = (ms: number) => (ms / 60_000).toFixed(1)
   const fields: Alert['fields'] = [
@@ -132,7 +139,7 @@ export function runnerHealthAlert(
   const since = state.lastFinishedAt ? now - state.lastFinishedAt.getTime() : null
   if (since === null || since > intervalMs * TOLERANCE) {
     const late = since === null ? null : minutes(since)
-    const critical = since === null || since > CRITICAL_MS
+    const critical = since === null || since > criticalMs
     return {
       severity: critical ? 'critical' : 'warning',
       title: critical ? 'Settlement runner has stopped' : 'Settlement runner is late',

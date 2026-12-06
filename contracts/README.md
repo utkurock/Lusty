@@ -97,7 +97,7 @@ v6 instance is deployed. v6 adds `guardian` to the constructor, after `admin`.
   or a call to the permissionless `record_price(expiry)`, stores the price it
   read, and every later position on that expiry settles at the stored price.
   A position whose own settlement keeps failing no longer runs out of time
-  with the oracle's ~24h history.
+  with the oracle's history (hours, measured per feed).
 - **Nothing stays escrowed forever.** A position with no recorded price and
   none available from the oracle is released as kept 30 days after expiry.
   Before that the refusal stands, so a writer cannot wait out the oracle to

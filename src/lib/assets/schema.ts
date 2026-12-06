@@ -181,6 +181,14 @@ export interface UnderlyingAsset {
   /** Reflector `Other(Symbol)` feed name — THE settlement price source. */
   feedSymbol: string
   /**
+   * How long after an expiry the feed still serves that expiry's period
+   * record, in seconds: the window in which a position settles at its price
+   * without a price recorded on chain. Measured on chain per network, never
+   * assumed; 0 when this network's feed has not been measured, which gates the
+   * book. See lib/oracle-window.
+   */
+  oracleHistorySecs: number
+  /**
    * Binance ticker for the quote inputs and the spot fallback. Also names the
    * USDⓈ-M perp the forward reads its funding from; an asset without one falls
    * back to F = S rather than fabricating a carry.
@@ -283,6 +291,11 @@ export interface AssetDeclaration {
   }
   cash: CashAsset
   feedSymbol: DeclaredText
+  /**
+   * The feed's measured history window on this network, in seconds, or null
+   * when nobody has measured it here yet.
+   */
+  oracleHistorySecs: number | null
   binanceSymbol: string
   coingeckoId: string
   bitstampPair: string
@@ -438,6 +451,7 @@ export function declare(
     },
     cash: d.cash,
     feedSymbol: text(d.feedSymbol),
+    oracleHistorySecs: d.oracleHistorySecs ?? 0,
     binanceSymbol: d.binanceSymbol,
     coingeckoId: d.coingeckoId,
     bitstampPair: d.bitstampPair,

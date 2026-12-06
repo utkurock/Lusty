@@ -111,7 +111,9 @@ Who is assumed to be hostile, what they are assumed to hold, and what must still
 | The asset issuers | Circle's USDC, the BTC anchor's asset | Nothing within the protocol's control — a frozen or clawed-back trustline is an accepted risk, recorded in §6 and stated to users |
 
 Assumptions the review is entitled to challenge: that Reflector's period records for an expiry
-are available for roughly a day on the public network; that one instance per book is sufficient
+stay available for the window each asset declares as `oracleHistorySecs`, measured on chain per
+network (11h on testnet as of 2026-12-03; not yet measured on the public network, which gates the
+books there until it is); that one instance per book is sufficient
 isolation; and that a quoter's twelve-ledger signature window is short enough.
 
 ---

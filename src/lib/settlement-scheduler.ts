@@ -10,8 +10,9 @@ import { bookLabel, positionKey } from '@/lib/settlement'
  * for their expiry periods, and the contract — correctly — refused to settle
  * without them. There is no admin path and no upgrade entrypoint, so 53,777 XLM
  * of collateral is now escrowed permanently. The window between "expired" and
- * "unsettleable" is about a day (ORACLE_HISTORY_SECS), and nothing inside the
- * application was watching it close.
+ * "unsettleable" was about a day then and is hours now (each asset's measured
+ * `oracleHistorySecs`), and nothing inside the application was watching it
+ * close.
  *
  * So the sweep now runs here, in the server process, on an interval. An
  * external scheduler may still call /api/cron/settle — the two share one
