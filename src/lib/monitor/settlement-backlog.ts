@@ -9,8 +9,9 @@ import type { Alert } from './notify'
  * Is anything expired and still open?
  *
  * Settlement is priced at the oracle's reading for the expiry, and Reflector
- * keeps about a day of it. What happens to a position the sweep did not reach
- * inside that day depends on the instance:
+ * keeps it only for the feed's history window (each asset's measured
+ * `oracleHistorySecs`). What happens to a position the sweep did not reach
+ * inside that window depends on the instance:
  *
  *   • its expiry's price is recorded on chain (v5+, by any settle or
  *     `record_price` inside the window) — it settles at that price whenever

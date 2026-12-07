@@ -86,13 +86,21 @@ const INTERVAL_MS = Number(process.env.SETTLE_SWEEP_INTERVAL_MS ?? 15 * 60_000)
 // Missing one run is a slow run; missing two is a runner that is not running.
 const TOLERANCE = Number(process.env.MONITOR_RUNNER_TOLERANCE ?? 2)
 /**
+ * The oracle history window a runner has to work inside: one runner settles
+ * every book, so the shortest any of them declares decides it. Zero when no
+ * book has a measured window (the public network before D3).
+ */
+export function shortestWindowMs(books: { oracleHistorySecs: number }[] = settlementBooks()): number {
+  const windows = books.map((b) => b.oracleHistorySecs).filter((s) => s > 0)
+  return windows.length === 0 ? 0 : Math.min(...windows) * 1000
+}
+
+/**
  * Past this much of the oracle's history window, a position that expires now
- * has lost a serious share of the time it has to be settled in. One runner
- * settles every book, so the shortest window any of them has decides it.
+ * has lost a serious share of the time it has to be settled in.
  */
 export function criticalAfterMs(books: { oracleHistorySecs: number }[] = settlementBooks()): number {
-  const windows = books.map((b) => b.oracleHistorySecs).filter((s) => s > 0)
-  return windows.length === 0 ? 0 : (Math.min(...windows) * 1000) / 4
+  return shortestWindowMs(books) / 4
 }
 
 /** The alert for a runner's state, or null when it is keeping up. Pure. */
@@ -100,11 +108,17 @@ export function runnerHealthAlert(
   state: RunnerState,
   now: number = Date.now(),
   intervalMs: number = INTERVAL_MS,
-  criticalMs: number = criticalAfterMs(),
+  windowMs: number = shortestWindowMs(),
 ): Alert | null {
   const minutes = (ms: number) => (ms / 60_000).toFixed(1)
+  const criticalMs = windowMs / 4
+  const window =
+    windowMs > 0
+      ? `${+(windowMs / 3_600_000).toFixed(1)} hours`
+      : 'not measured on this network, so every late run is treated as urgent'
   const fields: Alert['fields'] = [
     { label: 'interval_min', value: minutes(intervalMs) },
+    { label: 'oracle_window_h', value: windowMs > 0 ? (windowMs / 3_600_000).toFixed(1) : '—' },
     { label: 'last_finished', value: state.lastFinishedAt?.toISOString() ?? '—' },
     { label: 'last_outcome', value: state.lastOutcome ?? '—' },
     { label: 'runs_recorded', value: String(state.total) },
@@ -117,7 +131,7 @@ export function runnerHealthAlert(
       message:
         'No settlement run has been recorded. Either the sweep is not running here or it has ' +
         'never got far enough to write a row. Expired positions are released only by a sweep, ' +
-        'and the window to settle one at its expiry price is about a day.',
+        `and the window to settle one at its expiry price is ${window}.`,
       fields,
     }
   }
@@ -147,7 +161,7 @@ export function runnerHealthAlert(
         `The last completed settlement run was ${late === null ? 'never' : `${late} minutes ago`}, ` +
         `against a ${minutes(intervalMs)} minute interval. ` +
         (critical
-          ? 'A position expiring now is losing the window it has to settle at its expiry price. ' +
+          ? `A position expiring now is losing the window it has to settle at its expiry price (${window}). ` +
             'Settlement is permissionless — anyone can settle what is due — but somebody has to.'
           : 'One missed run is slowness; this is two.'),
       fields,

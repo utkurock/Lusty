@@ -33,8 +33,9 @@ import { bookLabel, positionKey } from '@/lib/settlement'
  *     a wasted simulation, and the cost of no one sweeping is permanent.
  */
 
-// Frequent enough that an expiry has many attempts inside the oracle's ~24h
-// window, rare enough to be invisible in RPC load.
+// Frequent enough that an expiry has many attempts inside the oracle's history
+// window (hours: each asset's oracleHistorySecs), rare enough to be invisible
+// in RPC load.
 const INTERVAL_MS = Number(process.env.SETTLE_SWEEP_INTERVAL_MS ?? 15 * 60_000)
 
 // A first run shortly after boot, not immediately: let the process finish

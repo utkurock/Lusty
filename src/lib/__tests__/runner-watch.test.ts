@@ -93,6 +93,43 @@ describe('runnerHealthAlert', () => {
     expect(criticalAfterMs()).toBeGreaterThan(0)
   })
 
+  // The window is each book's measured oracleHistorySecs, hours not a day, and
+  // an operator paged at night needs the number, not a folk estimate.
+  it('names the oracle window it is judging against, or says none is measured', () => {
+    const h = 3_600_000
+    const never = runnerHealthAlert({ ...healthy(), total: 0 }, NOW, INTERVAL_MS, 11 * h)
+    expect(never?.message).toContain('11 hours')
+    expect(never?.message).not.toContain('about a day')
+    expect(never?.fields).toEqual(expect.arrayContaining([{ label: 'oracle_window_h', value: '11.0' }]))
+
+    const stopped = runnerHealthAlert(
+      { ...healthy(), lastFinishedAt: new Date(NOW - 3 * h) },
+      NOW,
+      INTERVAL_MS,
+      11 * h,
+    )
+    expect(stopped?.severity).toBe('critical')
+    expect(stopped?.message).toContain('(11 hours)')
+    // Under a quarter of the window gone is still only late.
+    const late = runnerHealthAlert(
+      { ...healthy(), lastFinishedAt: new Date(NOW - 2 * h) },
+      NOW,
+      INTERVAL_MS,
+      11 * h,
+    )
+    expect(late?.severity).toBe('warning')
+
+    // No measured window: any late run pages, and the alert says why.
+    const unmeasured = runnerHealthAlert(
+      { ...healthy(), lastFinishedAt: new Date(NOW - INTERVAL_MS * 2 - 1) },
+      NOW,
+      INTERVAL_MS,
+      0,
+    )
+    expect(unmeasured?.severity).toBe('critical')
+    expect(unmeasured?.message).toContain('not measured on this network')
+  })
+
   // A row opened and never closed is the shape a process that died mid-sweep
   // leaves behind, and no later run completed, so it outranks lateness.
   it('pages on a run that started and never finished', () => {
