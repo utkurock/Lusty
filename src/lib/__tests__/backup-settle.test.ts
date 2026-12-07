@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { isBackupDue, runBackup } from '../../../scripts/lib/backup-settle.mjs'
+import { isBackupDue, isUnpricedRefusal, runBackup } from '../../../scripts/lib/backup-settle.mjs'
 
 // The backup settlement runner.
 // =============================
@@ -48,6 +48,15 @@ describe('isBackupDue', () => {
   })
 })
 
+describe('isUnpricedRefusal', () => {
+  it("matches the contract's StalePrice and nothing else", () => {
+    expect(isUnpricedRefusal('settle: HostError: Error(Contract, #8)')).toBe(true)
+    expect(isUnpricedRefusal('settle: HostError: Error(Contract, #7)')).toBe(false)
+    expect(isUnpricedRefusal('settle: HostError: Error(Contract, #80)')).toBe(false)
+    expect(isUnpricedRefusal('fetch failed')).toBe(false)
+  })
+})
+
 describe('runBackup', () => {
   it('settles only what the primary left, in every vault', async () => {
     const w = world({
@@ -91,6 +100,29 @@ describe('runBackup', () => {
     expect(r.failed).toHaveLength(2)
     expect(w.recordPrice.mock.calls).toEqual([[V1, expiry]])
     expect(r.pricesRecorded).toEqual([{ vault: V1, expiry }])
+  })
+
+  // Past the window with nothing recorded, the contract refuses every settle
+  // until its thirty-day release. That is the backlog alarm's to report; as a
+  // failure it would hold the backup red, and its heartbeat back, for a month.
+  it('lists a position the contract refuses for want of a price apart from failures', async () => {
+    const stale = NOW - 30 * HOUR
+    const w = world({
+      [V1]: [
+        { settled: false, expiry: stale },
+        { settled: false, expiry: NOW - 3 * HOUR },
+      ],
+    })
+    w.io.settle = vi.fn(async (_v: string, id: number) => {
+      throw new Error(id === 0 ? 'settle: HostError: Error(Contract, #8)' : 'settle: HostError: Error(Contract, #10)')
+    }) as any
+    const r = await runBackup(w.io)
+    expect(r.unpriced).toEqual([{ vault: V1, id: 0, expiry: stale }])
+    expect(r.failed.map((f: { id: number }) => f.id)).toEqual([1])
+    // Only the expiry that can still be priced gets a record_price.
+    expect(w.recordPrice.mock.calls).toEqual([[V1, NOW - 3 * HOUR]])
+    // Still unsettled, so the next pass starts at it again.
+    expect(r.cursors).toEqual({ [V1]: 0 })
   })
 
   it('keeps going past a vault or a position it cannot read, and reports both', async () => {

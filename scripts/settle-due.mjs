@@ -21,7 +21,9 @@
 // the Actions cache. A missing or unreadable file means a full walk.
 //
 // Exit 0 when nothing failed, 1 when a settle or a read failed (the workflow
-// run turns red), 2 when it is not configured to run. On a clean run it pings
+// run turns red), 2 when it is not configured to run. A settle refused for want
+// of any price (StalePrice) is listed but is not a failure: no run can settle
+// it before the contract's thirty-day release. On a clean run it pings
 // BACKUP_SETTLE_HEARTBEAT_URL if set, so a backup that has stopped running is
 // itself an alert.
 
@@ -158,11 +160,18 @@ for (const d of report.due) {
       (dryRun ? ' — due' : s ? ` — settled ${s.outcome} ${s.hash}` : ' — not settled'),
   )
 }
+for (const u of report.unpriced) {
+  console.warn(
+    `  #${u.id} on ${short(u.vault)} has no price (StalePrice): it settles only by the contract's ` +
+      `thirty-day release on ${new Date((u.expiry + 30 * 86_400) * 1000).toISOString().slice(0, 10)} (v5+); ` +
+      `the monitor's backlog alarm tracks it`,
+  )
+}
 for (const p of report.pricesRecorded) console.log(`  price recorded for ${short(p.vault)} at ${new Date(p.expiry * 1000).toISOString()}`)
 for (const f of [...report.failed, ...report.readErrors]) console.error(`  FAILED ${JSON.stringify(f)}`)
 console.log(
   `${NETWORK.name}${dryRun ? ' (dry run)' : ''}: ${report.due.length} due, ${report.settled.length} settled, ` +
-    `${report.failed.length} failed, ${report.readErrors.length} unreadable`,
+    `${report.unpriced.length} unpriced, ${report.failed.length} failed, ${report.readErrors.length} unreadable`,
 )
 
 const clean = report.failed.length === 0 && report.readErrors.length === 0

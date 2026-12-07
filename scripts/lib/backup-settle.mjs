@@ -17,12 +17,26 @@
 // missing trustline, a pool short — can still be settled at the right price
 // after the oracle has pruned it.
 //
+// A settle the contract refuses with StalePrice is not one the backup can fix:
+// the oracle holds no record for the expiry and nothing was recorded while it
+// did, so the contract refuses every settle until its thirty-day release (v5+;
+// on v4, for good). Retrying it every run is harmless, but counting it as a
+// failure would turn the run red and withhold its heartbeat for those thirty
+// days, and a backup that is actually down would look the same. It is reported
+// apart as `unpriced`; the monitor's backlog alarm owns it, with its release
+// date. No price is recorded for it either — there is none left to record.
+//
 // Settled is final, so the backup remembers, per vault, the first id it has not
 // seen settled (`report.cursors`) and starts the next pass there instead of at
 // id 0. Below that id there is nothing left to settle; the walk from there to
 // the vault's next id is what grows with open positions, not with history.
 //
 // Pure: handed readers and writers, so the tests run it without a network.
+
+/** The contract's StalePrice: no oracle record for the expiry, and none recorded. */
+export function isUnpricedRefusal(message) {
+  return /Error\(Contract, #8\)/.test(String(message))
+}
 
 /** Expired, unsettled, and past the primary's grace. */
 export function isBackupDue(position, nowSecs, graceSecs) {
@@ -58,7 +72,7 @@ async function mapLimited(items, limit, fn) {
  * @param {Record<string, number>} [io.from] per vault, the first id not known settled from an earlier pass
  */
 export async function runBackup(io) {
-  const report = { vaults: [], due: [], settled: [], failed: [], pricesRecorded: [], readErrors: [], cursors: {} }
+  const report = { vaults: [], due: [], settled: [], failed: [], unpriced: [], pricesRecorded: [], readErrors: [], cursors: {} }
   for (const vault of io.vaults) {
     let count
     try {
@@ -91,7 +105,9 @@ export async function runBackup(io) {
         report.settled.push({ vault, id, ...r })
         settledNow.add(id)
       } catch (e) {
-        report.failed.push({ vault, id, error: e?.message ?? String(e) })
+        const error = e?.message ?? String(e)
+        if (isUnpricedRefusal(error)) report.unpriced.push({ vault, id, expiry: Number(position.expiry) })
+        else report.failed.push({ vault, id, error })
       }
     }
     // Stop at the first id that is open, unread, or failed to settle.
