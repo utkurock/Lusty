@@ -3,7 +3,14 @@ import { mkdtempSync, writeFileSync, mkdirSync } from 'fs'
 import { tmpdir } from 'os'
 import path from 'path'
 import { describe, expect, it } from 'vitest'
-import { ROLE_CONTROLS, deskFromManifest, releaseRefusals, roleControlRefusals } from '../../../scripts/lib/deploy-guard.mjs'
+import {
+  ROLE_CONTROLS,
+  V4_SETTLE_WINDOW_SECS,
+  deskFromManifest,
+  releaseRefusals,
+  roleControlRefusals,
+  splitUnsettled,
+} from '../../../scripts/lib/deploy-guard.mjs'
 
 // The public-network deploy guard.
 // ================================
@@ -327,4 +334,26 @@ describe('scripts/deploy-vault.mjs on the public network', () => {
     expect(r.out).toContain('no release manifest for the public network')
     expect(r.out).not.toContain('deploying')
   }, 20_000)
+})
+
+// Replacing an instance: what the sweep still owes a settle on the old one.
+describe('splitUnsettled', () => {
+  const now = 1_800_000_000
+  const inside = { id: 1, expiry: now - 3600 }
+  const pastWindow = { id: 2, expiry: now - V4_SETTLE_WINDOW_SECS - 3600 }
+  const pastRelease = { id: 3, expiry: now - 40 * 86_400 }
+
+  it('keeps every unsettled v5+ position owed a settle, however long ago it expired', () => {
+    // Past the window it settles at the recorded price or, unrecorded, is
+    // released after thirty days — both only when something calls settle.
+    const r = splitUnsettled([inside, pastWindow, pastRelease], { recordsPrices: true, now })
+    expect(r.live.map((p) => p.id)).toEqual([1, 2, 3])
+    expect(r.stranded).toEqual([])
+  })
+
+  it('counts a v4 position past the window as stranded and one inside it as owed', () => {
+    const r = splitUnsettled([inside, pastWindow, pastRelease], { recordsPrices: false, now })
+    expect(r.live.map((p) => p.id)).toEqual([1])
+    expect(r.stranded.map((p) => p.id)).toEqual([2, 3])
+  })
 })

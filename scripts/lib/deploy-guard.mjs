@@ -215,3 +215,35 @@ export function releaseRefusals({ manifest, network, symbol, wasmHash, desk, lim
 
   return out
 }
+
+// How long after expiry a v4 instance can still settle a position: Reflector's
+// history window, which v4 has no way past. Longer than any window measured on
+// testnet (21.3h, 2026-12-06), so a position near the edge counts as one the
+// sweep can still reach and the replacement asks for it to be retired.
+export const V4_SETTLE_WINDOW_SECS = 86_400
+
+/**
+ * The unsettled positions on an instance about to be replaced, split by
+ * whether anything is still owed a settle.
+ *
+ * On v5+ every unsettled position is: inside the window it settles at the
+ * oracle's price, past it at the recorded price, and with no recorded price
+ * the contract releases it to its owner thirty days after expiry — and all
+ * three happen only when the sweep calls settle on that instance. Only a v4
+ * position past the window can never settle, so only those are stranded.
+ *
+ * @param {{ id: number, expiry: number }[]} positions unsettled, expiry in unix seconds
+ * @param {object} opts
+ * @param {boolean} opts.recordsPrices the instance has `recorded_price` (v5+)
+ * @param {number} opts.now unix seconds
+ * @returns {{ live: { id: number, expiry: number }[], stranded: { id: number, expiry: number }[] }}
+ */
+export function splitUnsettled(positions, { recordsPrices, now }) {
+  const live = []
+  const stranded = []
+  for (const p of positions) {
+    if (recordsPrices || p.expiry + V4_SETTLE_WINDOW_SECS > now) live.push(p)
+    else stranded.push(p)
+  }
+  return { live, stranded }
+}

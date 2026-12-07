@@ -53,7 +53,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { HORIZON_URL, NETWORK, PASSPHRASE, RPC_URL } from './lib/network.mjs'
-import { deskFromManifest, releaseRefusals } from './lib/deploy-guard.mjs'
+import { deskFromManifest, releaseRefusals, splitUnsettled } from './lib/deploy-guard.mjs'
 
 // The app's own configuration, read the same way the app reads it. A script
 // run by hand has no framework loading it, and a deploy that silently fell back
@@ -265,27 +265,36 @@ async function submit(tx, signer, label) {
   throw new Error(`${label}: timed out (${sent.hash})`)
 }
 
-// How long after expiry a position can still be settled: Reflector keeps about
-// a day of history. Past it, a v4 position cannot settle at all.
-const SETTLE_WINDOW_SECS = 86_400
+/** Whether an instance holds expiry prices past the oracle window (v5+). */
+async function recordsPrices(contractId) {
+  try {
+    await read(contractId, 'recorded_price', PROBE_ACCOUNT, nativeToScVal(0n, { type: 'u64' }))
+    return true
+  } catch (e) {
+    // v4 answers the read the way any missing function does; anything else is
+    // a failed read, and guessing v4 from it would let positions be left behind.
+    if (/MissingValue|non-?existent/i.test(e.message)) return false
+    throw e
+  }
+}
 
 /**
- * Unsettled positions on an instance, split into those that can still settle
- * and those past the oracle window.
+ * Unsettled positions on an instance, split into those the sweep still owes a
+ * settle and those no settle can reach (see splitUnsettled).
  */
 async function unsettledPositions(contractId) {
   const { next_id } = await read(contractId, 'stats', PROBE_ACCOUNT)
-  const now = Math.floor(Date.now() / 1000)
-  const live = []
-  const stranded = []
+  const unsettled = []
   for (let id = 0n; id < BigInt(next_id); id++) {
     const p = await read(contractId, 'position', PROBE_ACCOUNT, nativeToScVal(id, { type: 'u64' }))
-    if (p.settled) continue
-    const row = { id: Number(id), expiry: new Date(Number(p.expiry) * 1000).toISOString() }
-    if (Number(p.expiry) + SETTLE_WINDOW_SECS > now) live.push(row)
-    else stranded.push(row)
+    if (!p.settled) unsettled.push({ id: Number(id), expiry: Number(p.expiry) })
   }
-  return { live, stranded }
+  const { live, stranded } = splitUnsettled(unsettled, {
+    recordsPrices: await recordsPrices(contractId),
+    now: Math.floor(Date.now() / 1000),
+  })
+  const row = (p) => ({ id: p.id, expiry: new Date(p.expiry * 1000).toISOString() })
+  return { live: live.map(row), stranded: stranded.map(row) }
 }
 
 /** Whether `account` can receive what `sac` pays out. */
@@ -382,8 +391,9 @@ async function main() {
 
   // Replacing a book's instance moves the settlement sweep off the old one:
   // it walks each book's configured vault and nothing else. Any position
-  // there that can still settle would be left to run out its oracle window
-  // unattended — finding 55 recreated by the migration. So the old instance
+  // there still owed a settle — at the oracle's price, at a recorded price, or
+  // by the thirty-day release — would be left unattended: finding 55
+  // recreated by the migration. So the old instance
   // has to be drained first: halt quoting on the book (POST
   // /api/admin/circuit-breaker {"scope": "<SYMBOL>", "tripped": true}), let
   // the sweep settle what remains, then deploy.
@@ -401,7 +411,7 @@ async function main() {
     const open = live.map((p) => `#${p.id} (expiry ${p.expiry})`).join(', ')
     if (live.length > 0 && !retired.includes(replacing)) {
       throw new Error(
-        `${replacing} still has ${live.length} position(s) that can settle: ${open}.\n` +
+        `${replacing} still has ${live.length} position(s) to settle: ${open}.\n` +
           `  Add it to ${retiredKey} (here and on the app) so the sweep keeps settling them, ` +
           `or let them settle before replacing the instance.`,
       )
