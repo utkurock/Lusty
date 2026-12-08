@@ -211,7 +211,7 @@ schedule that lives only in a hosting dashboard is a schedule nobody can review.
 | Endpoint | Interval | What it does |
 |---|---|---|
 | `/api/cron/monitor` | `*/5 * * * *` | Risk sweep — raises alerts and can trip the circuit breaker |
-| `/api/cron/settle` | `0 */2 * * *` | Settles expired positions, and must do so within a day of expiry |
+| `/api/cron/settle` | `0 */2 * * *` | Settles expired positions, and must do so inside each book's oracle window (`oracleHistorySecs`, 11 hours on testnet) |
 
 Both authorize the same way, and both return 403 while `CRON_SECRET` is unset,
 so a deployment with no timer attached exposes nothing. Send the secret in the

@@ -12,8 +12,11 @@ Two facts shape every step below.
 - **Settlement is never paused and needs no one's permission.** `settle`, `record_price` and the
   thirty-day release work through a pause, a stopped server and a revoked quoter. Any funded
   account can settle any position on the same terms. The clock that matters is the oracle's
-  history window, about a day after expiry
-  ([`FAILURE-MODES.md`](./FAILURE-MODES.md#settlement-runner)).
+  history window after expiry, which each book declares as `oracleHistorySecs`
+  ([`config.ts`](../src/lib/assets/config.ts)) under the feed's measurement in the release
+  manifest: 11 hours on testnet, where the feed served 21.3; on the public network it is set once
+  the feed is measured, and the books stay gated until then. The runner alerts name it as
+  `oracle_window_h` ([`FAILURE-MODES.md`](./FAILURE-MODES.md#settlement-runner)).
 
 ---
 

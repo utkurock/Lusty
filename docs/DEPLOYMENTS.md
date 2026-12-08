@@ -69,12 +69,17 @@ no asset-specific handling.
 | Reflector (testnet) | `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` |
 | Decimals | 14 |
 | Resolution | 300 s |
-| History retained | ~24 hours |
+| History retained | 21.3 hours measured (2026-12-06, `release/testnet.json`) |
+| History the books declare | 11 hours (`oracleHistorySecs`) |
 
 Settlement reads only this contract; the issuer, Binance and the app's spot
-endpoint price the quote. The ~24 hour history gives settlement a deadline: a
-position whose expiry leaves the window cannot be priced at expiry, and the
-sweep reports it as stranded rather than settle it at another price.
+endpoint price the quote. The history gives settlement a deadline. Each book
+declares the part of it settlement counts on as `oracleHistorySecs`
+(`src/lib/assets/config.ts`), never more than the manifest's measurement, and
+`node scripts/measure-oracle-history.mjs` measures it again. Past that window a
+v5 instance settles only at the expiry price it recorded on chain, or, with
+none, returns the collateral as kept thirty days after expiry; it never settles
+at another price.
 
 ## 3. Stellar Asset Contracts
 
