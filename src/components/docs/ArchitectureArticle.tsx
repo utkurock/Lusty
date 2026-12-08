@@ -2,6 +2,12 @@
 // The technical architecture, as a section of the documentation page.
 // It used to be a page of its own at /architecture, which now points here.
 
+import { settleableUnderlyings } from '@/lib/assets'
+import { shortestWindowSecs, windowHours } from '@/lib/oracle-window'
+
+// The oracle history the books on this network declare, measured per feed.
+const ORACLE_WINDOW = windowHours(shortestWindowSecs(settleableUnderlyings()))
+
 // ── Small presentational helpers (server component, no client JS) ──────────
 const H2 = ({ id, children }: { id: string; children: React.ReactNode }) => (
   <h2
@@ -218,7 +224,10 @@ set_limits, add_quoter, remove_quoter   admin only`}</Pre>
         <List>
           <li>
             First, <Code>price(asset, expiry_period)</Code>, the expiry record.
-            Reflector keeps about 24 hours of history.
+            Reflector keeps a limited history, measured per feed;{' '}
+            {ORACLE_WINDOW
+              ? `the books on this network count on ${ORACLE_WINDOW} of it.`
+              : 'it has not been measured on this network yet.'}
           </li>
           <li>
             If Reflector skipped that period, the first record after it, within
@@ -270,7 +279,9 @@ wallet signs ──► open(owner, kind, amount, strike, expiry, premium, quoter
           No server takes part; the caller pays the fee and gains nothing. A
           runner (<Code>/api/cron/settle</Code>, every two hours) closes expired
           positions with no privilege anyone else lacks. It has a deadline: once
-          Reflector prunes the expiry reading, about a day later, a v5 instance
+          Reflector prunes the expiry reading (
+          {ORACLE_WINDOW ? `${ORACLE_WINDOW} after expiry on this network` : 'a window not yet measured on this network'}
+          ), a v5 instance
           settles only at a price it recorded for that expiry, and without one
           returns the collateral as kept after 30 days; a v4 instance fails
           closed and keeps it escrowed. When a settle fails inside the window

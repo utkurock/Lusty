@@ -25,7 +25,7 @@ import {
   underlying,
   type UnderlyingSymbol,
 } from '@/lib/assets'
-import { withinOracleWindow, type PastWindow } from '@/lib/oracle-window'
+import { withinOracleWindow, windowHours, type PastWindow } from '@/lib/oracle-window'
 import { explorerTxUrl } from '@/lib/stellar'
 
 // Mirrors DbPosition from the /api/vault/positions response. Positions are read
@@ -452,6 +452,19 @@ function isStranded(p: Position): boolean {
   return w !== null && w.price !== 'recorded'
 }
 
+/**
+ * Why a stranded position cannot settle, naming the window its book declares
+ * rather than a figure from one network's feed.
+ */
+function strandedTitle(p: Position): string {
+  const asset = resolveUnderlying(p.asset)
+  const window = asset ? windowHours(asset.oracleHistorySecs) : null
+  const held = window
+    ? `The oracle keeps this expiry's price for ${window} after expiry.`
+    : "The oracle keeps each expiry's price only for a limited time."
+  return `${held} Past that it can no longer price this expiry, the contract refuses to settle without a price, and there is no admin path around it.`
+}
+
 const releaseDay = (iso: string) =>
   new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 
@@ -598,11 +611,7 @@ function PositionRow({ p }: { p: Position }) {
           </div>
           <div
             className={`num text-body font-semibold mt-0.5 ${stranded ? 'text-accent-red' : 'text-ink'}`}
-            title={
-              stranded
-                ? 'The oracle keeps about a day of history. Past that it can no longer price this expiry, the contract refuses to settle without a price, and there is no admin path around it.'
-                : undefined
-            }
+            title={stranded ? strandedTitle(p) : undefined}
           >
             {/* "yes" was the old answer to a settled position, and it
                 was the wrong one: it confirms that something happened

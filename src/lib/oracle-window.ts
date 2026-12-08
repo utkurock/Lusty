@@ -25,6 +25,23 @@ export interface OracleWindowed {
   oracleHistorySecs: number
 }
 
+/**
+ * The shortest window any of these books declares, in seconds, or 0 when none
+ * has a measured one (the public network before D3). One runner settles every
+ * book and one page describes them all, so the shortest is the one that binds.
+ */
+export function shortestWindowSecs(books: OracleWindowed[]): number {
+  const windows = books.map((b) => b.oracleHistorySecs).filter((s) => s > 0)
+  return windows.length === 0 ? 0 : Math.min(...windows)
+}
+
+/** A declared window in hours for people to read ("11 hours"), or null when it is not measured. */
+export function windowHours(secs: number): string | null {
+  if (!(secs > 0)) return null
+  const hours = +(secs / 3600).toFixed(1)
+  return `${hours} ${hours === 1 ? 'hour' : 'hours'}`
+}
+
 /** The last moment the asset's feed still prices this expiry. */
 export function settleBy(expiry: Date, asset: OracleWindowed): Date {
   return new Date(expiry.getTime() + asset.oracleHistorySecs * 1000)

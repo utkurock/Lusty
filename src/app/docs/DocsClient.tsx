@@ -3,6 +3,16 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { Copy, ChevronRight, ChevronLeft, ChevronDown } from 'lucide-react'
 import { useScrollFade } from '@/components/shared/useScrollFade'
+import { settleableUnderlyings } from '@/lib/assets'
+import { shortestWindowSecs, windowHours } from '@/lib/oracle-window'
+
+// How long after expiry the oracle still prices a position on this network:
+// the shortest window the books declare, measured per feed, not a figure
+// remembered from one network's feed (it used to say "about a day").
+const ORACLE_WINDOW = windowHours(shortestWindowSecs(settleableUnderlyings()))
+const ORACLE_WINDOW_NOTE = ORACLE_WINDOW
+  ? `${ORACLE_WINDOW} after expiry on this network`
+  : 'not yet measured on this network'
 
 interface Section {
   id: string
@@ -740,8 +750,8 @@ max premium               20% of collateral at the oracle price`}
                 position, and a fix means redeploying and migrating.
               </li>
               <li>
-                A position should be settled within about a day of expiry,
-                while the oracle holds the price. Past that, v5 settles at the
+                A position should be settled while the oracle holds the
+                expiry price ({ORACLE_WINDOW_NOTE}). Past that, v5 settles at the
                 expiry price it recorded on chain, or, if none was recorded,
                 returns the collateral as kept after 30 days, whether or not
                 the position was in the money. Positions on the retired v4
@@ -924,11 +934,13 @@ max premium               20% of collateral at the oracle price`}
               <Code>price(asset, timestamp)</Code> for the{' '}
               <strong>expiry timestamp</strong> on the feed&apos;s 300-second
               grid, so settling later changes nothing. Each book reads its own
-              feed. Reflector keeps about 24 hours of history; until the expiry
-              record is queryable the contract accepts the latest price only if
-              it is at most an hour old, and with neither it reverts. Settlement
-              therefore has a deadline of about a day, which the runner reports
-              for each due position.
+              feed. Reflector keeps a limited history, measured per feed, and
+              each book declares how much of it settlement can count on (
+              {ORACLE_WINDOW_NOTE}); until the expiry record is queryable the
+              contract accepts the latest price only if it is at most an hour
+              old, and with neither it reverts. Settlement therefore has a
+              deadline at the end of that window, which the runner reports for
+              each due position.
             </P>
             <H>Quote inputs: off-chain feeds</H>
             <P>

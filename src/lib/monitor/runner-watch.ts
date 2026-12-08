@@ -1,5 +1,6 @@
 import { ensureSchema, getPool } from '@/lib/db'
 import { settlementBooks } from '@/lib/assets'
+import { shortestWindowSecs, windowHours } from '@/lib/oracle-window'
 import type { Alert } from './notify'
 
 /**
@@ -8,8 +9,9 @@ import type { Alert } from './notify'
  * Nothing watched this. The sweep logs every run, including the empty ones,
  * and the backlog check notices positions that have expired and not settled —
  * but a runner that stopped is invisible in both until an expiry has already
- * come due, and the window from there to unsettleable collateral is about a
- * day. The log says the runner ran; nothing said it had stopped.
+ * come due, and the window from there to unsettleable collateral is the
+ * oracle history the books declare, a matter of hours. The log says the
+ * runner ran; nothing said it had stopped.
  *
  * So each run writes a row before it starts and closes it when it ends, and
  * the monitor reads the last closed one. Two failures fall out of that shape
@@ -91,8 +93,7 @@ const TOLERANCE = Number(process.env.MONITOR_RUNNER_TOLERANCE ?? 2)
  * book has a measured window (the public network before D3).
  */
 export function shortestWindowMs(books: { oracleHistorySecs: number }[] = settlementBooks()): number {
-  const windows = books.map((b) => b.oracleHistorySecs).filter((s) => s > 0)
-  return windows.length === 0 ? 0 : Math.min(...windows) * 1000
+  return shortestWindowSecs(books) * 1000
 }
 
 /**
@@ -113,9 +114,8 @@ export function runnerHealthAlert(
   const minutes = (ms: number) => (ms / 60_000).toFixed(1)
   const criticalMs = windowMs / 4
   const window =
-    windowMs > 0
-      ? `${+(windowMs / 3_600_000).toFixed(1)} hours`
-      : 'not measured on this network, so every late run is treated as urgent'
+    windowHours(windowMs / 1000) ??
+    'not measured on this network, so every late run is treated as urgent'
   const fields: Alert['fields'] = [
     { label: 'interval_min', value: minutes(intervalMs) },
     { label: 'oracle_window_h', value: windowMs > 0 ? (windowMs / 3_600_000).toFixed(1) : '—' },
