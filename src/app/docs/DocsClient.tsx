@@ -964,7 +964,7 @@ max premium               20% of collateral at the oracle price`}
         id: 'terms',
         title: 'Terms of Service',
         eyebrow: 'RESOURCES',
-        tagline: 'Last updated: 2026-10-26.',
+        tagline: 'Last updated: 2026-12-14.',
         body: (
           <>
             <P>
@@ -992,10 +992,16 @@ max premium               20% of collateral at the oracle price`}
             <P>
               Collateral is held by the Lusty vault contract, not by the Lusty
               team, and leaves it only through settlement, which anyone can
-              trigger and which pays the position&apos;s owner at the
-              oracle&apos;s expiry price. The team cannot freeze or seize
-              escrowed collateral. On the current contract version, collateral
-              not settled within about a day of expiry stays escrowed.
+              trigger. Settlement pays the position&apos;s owner at the
+              oracle&apos;s price for the expiry, read from the oracle or from
+              the copy of it recorded on chain while the oracle still held it.
+              If no price for the expiry was ever recorded, the contract
+              returns the collateral to its owner as kept thirty days after
+              expiry, whether or not the position would have been assigned.
+              The team cannot freeze or seize escrowed collateral. Positions on
+              the retired v4 instances have neither fallback: their collateral,
+              if not settled while the oracle held the expiry price, stays
+              escrowed.
             </P>
             <H>4. Assignment &amp; settlement</H>
             <P>
