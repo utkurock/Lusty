@@ -331,7 +331,7 @@ async function createSchema(): Promise<void> {
     -- both. 'claim' legitimately reuses the deposit's hash (it settles that
     -- position), so it is excluded from the intake index.
     create table if not exists processed_actions (
-      action_type   text not null check (action_type in ('deposit','claim','swap')),
+      action_type   text not null check (action_type in ('deposit','claim','swap','move','move-fee')),
       source_hash   text not null,
       reserved_at   timestamptz not null default now(),
       confirmed_at  timestamptz,
@@ -339,11 +339,14 @@ async function createSchema(): Promise<void> {
       primary key (action_type, source_hash)
     );
     -- Migrate pre-existing tables whose CHECK predates the 'deposit' type.
+    -- 'move' and 'move-fee' are Lusty Pro's (its USDC moves between networks,
+    -- each burn and fee hash counted once): the database is shared, and a
+    -- list without them would refuse Pro's rows until Pro next applied its own.
     alter table processed_actions
       drop constraint if exists processed_actions_action_type_check;
     alter table processed_actions
       add constraint processed_actions_action_type_check
-      check (action_type in ('deposit','claim','swap'));
+      check (action_type in ('deposit','claim','swap','move','move-fee'));
     create unique index if not exists processed_actions_intake_hash_uniq
       on processed_actions (source_hash)
       where action_type in ('deposit','swap');
