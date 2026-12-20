@@ -59,3 +59,43 @@ export async function purgeOldAnalyticsEvents(
   }
   return { deleted, more: true }
 }
+
+// Retention for the settlement run log.
+// =====================================
+// Every settlement sweep writes a row (lib/monitor/runner-watch), every
+// fifteen minutes, and none was ever removed. The runner watch reads the
+// latest runs and whether any is still open; nothing reads back a month, so
+// finished runs past the window are deleted. A run still open is never
+// deleted, nor the latest finished one, so a runner that has stopped for longer
+// than the window still reads as late rather than as never having run.
+
+/** How long a finished settlement run is kept. */
+export const SETTLEMENT_RUN_RETENTION_DAYS = 30
+
+/** Delete finished settlement runs older than the window, in batches; `more` says a backlog is left for the next call. */
+export async function purgeOldSettlementRuns(
+  days: number = SETTLEMENT_RUN_RETENTION_DAYS,
+): Promise<{ deleted: number; more: boolean }> {
+  await ensureSchema()
+  const pool = getPool()
+  const interval = `${Math.max(1, Math.floor(days))} days`
+
+  let deleted = 0
+  for (let i = 0; i < MAX_BATCHES; i++) {
+    const res = await pool.query(
+      `delete from settlement_runs
+        where id in (
+          select id from settlement_runs
+           where finished_at is not null
+             and started_at < now() - $1::interval
+             and id <> (select id from settlement_runs where finished_at is not null order by finished_at desc limit 1)
+           limit $2
+        )`,
+      [interval, BATCH_SIZE],
+    )
+    const n = res.rowCount ?? 0
+    deleted += n
+    if (n < BATCH_SIZE) return { deleted, more: false }
+  }
+  return { deleted, more: true }
+}

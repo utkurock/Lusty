@@ -20,6 +20,7 @@ import {
   analyticsRetentionDays,
   DEFAULT_ANALYTICS_RETENTION_DAYS,
   purgeOldAnalyticsEvents,
+  purgeOldSettlementRuns,
 } from '../retention'
 
 beforeEach(() => {
@@ -61,5 +62,27 @@ describe('analyticsRetentionDays', () => {
     expect(analyticsRetentionDays('0')).toBe(DEFAULT_ANALYTICS_RETENTION_DAYS)
     expect(analyticsRetentionDays('-5')).toBe(DEFAULT_ANALYTICS_RETENTION_DAYS)
     expect(analyticsRetentionDays('ninety')).toBe(DEFAULT_ANALYTICS_RETENTION_DAYS)
+  })
+})
+
+describe('purgeOldSettlementRuns', () => {
+  it('deletes only finished runs past the window, never the open one nor the latest finished', async () => {
+    counts.value = [5000, 30]
+    const out = await purgeOldSettlementRuns()
+
+    expect(out).toEqual({ deleted: 5030, more: false })
+    for (const c of calls) {
+      expect(c.sql).toMatch(/delete from settlement_runs/)
+      expect(c.sql).toMatch(/finished_at is not null/)
+      expect(c.sql).toMatch(/started_at < now\(\) - \$1::interval/)
+      expect(c.sql).toMatch(/id <> \(select id from settlement_runs where finished_at is not null order by finished_at desc limit 1\)/)
+      expect(c.params).toEqual(['30 days', 5000])
+    }
+  })
+
+  it('leaves a backlog bigger than one call to the next', async () => {
+    counts.value = Array(20).fill(5000)
+    expect(await purgeOldSettlementRuns(7)).toEqual({ deleted: 100_000, more: true })
+    expect(calls[0].params[0]).toBe('7 days')
   })
 })

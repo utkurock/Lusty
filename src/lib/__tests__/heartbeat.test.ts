@@ -16,7 +16,7 @@ vi.mock('@/lib/monitor/checks', () => ({ runMonitorChecks: async () => alerts })
 vi.mock('@/lib/monitor/notify', () => ({ sendAlert: async () => ({ delivered: deliver }) }))
 vi.mock('@/lib/monitor/triggers', () => ({ applyAutoBreaker: async () => [] }))
 vi.mock('@/lib/db-queries', () => ({ purgeOldIps: async () => null }))
-vi.mock('@/lib/retention', () => ({ purgeOldAnalyticsEvents: async () => null }))
+vi.mock('@/lib/retention', () => ({ purgeOldAnalyticsEvents: async () => null, purgeOldSettlementRuns: async () => null }))
 vi.mock('@/lib/quote-policy', () => ({ sweepLapsedReservations: async () => null }))
 vi.mock('@/lib/monitor/runner-watch', () => ({
   recordRunStart: async () => null,

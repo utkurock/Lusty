@@ -6,7 +6,7 @@ import { pingHeartbeat } from '@/lib/monitor/heartbeat'
 import { applyAutoBreaker } from '@/lib/monitor/triggers'
 import { ALL_BOOKS } from '@/lib/circuit-breaker'
 import { purgeOldIps } from '@/lib/db-queries'
-import { purgeOldAnalyticsEvents } from '@/lib/retention'
+import { purgeOldAnalyticsEvents, purgeOldSettlementRuns } from '@/lib/retention'
 import { sweepLapsedReservations } from '@/lib/quote-policy'
 import { getPositionsOf } from '@/lib/vault-contract'
 import { settleableUnderlying } from '@/lib/assets'
@@ -77,6 +77,12 @@ async function handle(req: Request) {
     console.error('monitor: analytics retention purge failed', e)
     return null
   })
+  // Finished settlement runs are kept for SETTLEMENT_RUN_RETENTION_DAYS; the
+  // open one and the latest finished one always stay for the runner watch.
+  const runsPurged = await purgeOldSettlementRuns().catch((e) => {
+    console.error('monitor: settlement run retention purge failed', e)
+    return null
+  })
 
   // Lapsed quote reservations, for every wallet rather than only the ones
   // that come back to authorize: until it is settled against the chain a
@@ -118,6 +124,7 @@ async function handle(req: Request) {
     alerts: alerts.map((a) => ({ severity: a.severity, title: a.title })),
     ...(purged ? { ipsPurged: purged } : {}),
     ...(analyticsPurged ? { analyticsPurged } : {}),
+    ...(runsPurged ? { runsPurged } : {}),
     ...(reservations ? { reservationsSwept: reservations } : {}),
     heartbeat: heartbeat.status,
   })
